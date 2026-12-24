@@ -1293,8 +1293,14 @@ mod tests {
     fn queue_survives_search_review_and_back() {
         let mut app = app();
         let _ = app.update(Message::Query("firefox".into()));
-        assert_eq!(app.visible().count(), 1);
-        let _ = app.activate(Action::Toggle("firefox"));
+        // Hosts with Firefox installed also list browser settings and cleanup tasks.
+        let package = app
+            .visible()
+            .find(|item| item.page == Page::Apps && item.id == "firefox")
+            .expect("Firefox package in search results");
+        let action = item_action(package);
+        assert!(!app.visible().any(|item| item.id == "upgrade"));
+        let _ = app.activate(action);
         let _ = app.activate(Action::Page(Page::Updates));
         let _ = app.activate(Action::Toggle("upgrade"));
         let _ = app.activate(Action::Review);
