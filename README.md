@@ -29,7 +29,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/overview.png" alt="LinuxCraft on Arch Linux with KDE Plasma, showing memory, storage and system details" width="100%">
+  <img src="docs/screenshots/desktop-tweaks.png" alt="LinuxCraft Desktop tweaks with eight KWin settings for window focus, snapping and tiling on KDE Plasma" width="100%">
 </p>
 
 ## Download
