@@ -18,4 +18,8 @@ Remove credentials, personal paths and unrelated logs. Never send private keys o
 
 ## Affected builds
 
-LinuxCraft is in development. There is no public release yet. If you have a test build, include its identifier or the date you received it. For a problem with this repository, link to the affected file and revision.
+Include the version shown in Settings under About, the package name and where you obtained it. For a build from source, include the commit ID. For a problem with this repository, link to the affected file and revision.
+
+## Verify a release
+
+Follow the [signature guide](docs/signing.md#verify-a-download-on-linux). Compare the full fingerprint with a copy you trust. Report an unexpected signer, changed checksum or missing signature before running the file.

@@ -1,0 +1,7 @@
+# Made by Nordan
+/target/
+/dist/
+/.agents/
+/.claude/
+/AGENTS.md
+/CLAUDE.md

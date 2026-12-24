@@ -7,7 +7,7 @@ Our goal is for people to find an app, inspect a setting and review a command us
 
 | Action | Keys |
 | :--- | :--- |
-| Focus search across all pages | Ctrl+K or Ctrl+F |
+| Focus task search | Ctrl+K or Ctrl+F |
 | Move to the next or previous control | Tab or Shift+Tab |
 | Activate a focused button | Enter or Space |
 | Scroll a list | Page Up or Page Down |
@@ -15,7 +15,9 @@ Our goal is for people to find an app, inspect a setting and review a command us
 | Leave a review or clear a search | Esc |
 | Close LinuxCraft | Ctrl+Q |
 
-The focused control has an outline. Opening the review screen leaves the commands pending. Package changes open in a separate terminal, where pressing Enter at the initial LinuxCraft confirmation prompt cancels the plan.
+The focused control has an outline. Search highlights the whole field. Opening the review screen leaves the commands pending. Package changes open in a separate terminal, where pressing Enter at the initial LinuxCraft confirmation prompt cancels the plan.
+
+Under Settings, choose System, Dark or Light. The sun or moon at the bottom of the sidebar switches between the two fixed themes. The app remembers your choice. Turn on Page tips for hints or open Getting started to review keyboard shortcuts.
 
 ## Environments and limitations
 

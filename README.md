@@ -13,11 +13,12 @@
   <a href="https://iced.rs/"><img alt="Iced" src="https://img.shields.io/badge/GUI-Iced-525965?style=flat-square"></a>
   <a href="#platforms"><img alt="Linux on Wayland and X11" src="https://img.shields.io/badge/Linux-Wayland%20%7C%20X11-ffb452?style=flat-square"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-3a3a3a?style=flat-square"></a>
-  <a href="#project-status"><img alt="In development" src="https://img.shields.io/badge/status-in%20development-ffb452?style=flat-square"></a>
+  <a href="https://github.com/nordandev/LinuxCraft/releases/tag/0.1.0"><img alt="Release 0.1.0" src="https://img.shields.io/badge/release-0.1.0-ffb452?style=flat-square"></a>
 </p>
 
 <p align="center">
   <a href="https://windowcraft.dev/">windowcraft.dev</a> &middot;
+  <a href="#download">Download</a> &middot;
   <a href="#what-it-does">What it does</a> &middot;
   <a href="#review-a-change">Review a change</a> &middot;
   <a href="#platforms">Platforms</a> &middot;
@@ -26,6 +27,24 @@
   <a href="#support">Support</a> &middot;
   <a href="#license">License</a>
 </p>
+
+<p align="center">
+  <img src="docs/screenshots/overview.png" alt="LinuxCraft on Arch Linux with KDE Plasma, showing memory, storage and system details" width="100%">
+</p>
+
+## Download
+
+[Download LinuxCraft 0.1.0 for Linux x86_64](https://github.com/nordandev/LinuxCraft/releases/download/0.1.0/LinuxCraft-0.1.0-linux-x86_64.tar.gz) or browse [all release files](https://github.com/nordandev/LinuxCraft/releases/tag/0.1.0). The archive includes the desktop app, its icon, a desktop entry and license notices.
+
+[Verify the signature](docs/signing.md#verify-a-download-on-linux) before opening the archive. From the download folder, run
+
+```sh
+tar -xzf LinuxCraft-0.1.0-linux-x86_64.tar.gz
+cd LinuxCraft-0.1.0
+./linuxcraft --gui
+```
+
+See [desktop installation](docs/install.md) for a launcher and [the changelog](CHANGELOG.md) for release notes.
 
 <table>
   <tr>
@@ -48,13 +67,9 @@
   </tr>
 </table>
 
-## Project status
-
-We are working on LinuxCraft 0.1.0, the first public release. You can [suggest a feature](https://github.com/nordandev/LinuxCraft/issues/new?template=feature_request.yml) or [help with the documentation](CONTRIBUTING.md) while development is underway. No public build is available yet.
-
 ## What it does
 
-Press <kbd>Ctrl</kbd>+<kbd>K</kbd> to search across all six pages. For example, search for `Dolphin` to find file manager preferences on KDE Plasma.
+Press <kbd>Ctrl</kbd>+<kbd>K</kbd> to search the task catalog. For example, search for `Dolphin` to find file manager preferences on KDE Plasma or [search for KWin](docs/screenshots/kwin.png) to adjust window behavior.
 
 | Page | What you can do |
 | :--- | :--- |
@@ -64,8 +79,21 @@ Press <kbd>Ctrl</kbd>+<kbd>K</kbd> to search across all six pages. For example, 
 | Updates | Review updates for the system, Flatpak apps and Rust toolchains. On APT systems you can refresh package lists first. |
 | Storage | Inspect partitions, journal size and package caches. On Arch Linux, list orphaned packages and preview which cached packages you can remove. |
 | Diagnostics | Check failed services and boot logs, inspect hardware and network connections, or look for conflicting power and firewall tools. |
+| Settings | Choose a theme, check for reverted preferences, show tips and manage LinuxCraft updates. |
+
+Settings are stored in `$XDG_CONFIG_HOME/linuxcraft/settings.json` or `~/.config/linuxcraft/settings.json`. Desktop checks run when the app opens or when you choose "Check now". They compare saved preferences with their current values and leave changes for you to review.
+
+"Notify" checks GitHub Releases at startup and displays new versions in the app. "Install" applies a verified release to a user-owned copy in your home directory. Reopen LinuxCraft to use the new version. "Off" stops automatic checks. These settings are separate from system package updates.
+
+<p align="center">
+  <img src="docs/screenshots/settings.png" alt="LinuxCraft appearance, reverted settings checks, tips and update preferences" width="100%">
+</p>
 
 ## Review a change
+
+<p align="center">
+  <img src="docs/screenshots/applications.png" alt="LinuxCraft application catalog with category filters and installed packages" width="100%">
+</p>
 
 1. In Applications, select the apps you need. Choose "Review selection" or press <kbd>Ctrl</kbd>+<kbd>Enter</kbd>.
 2. Check the package names and commands. LinuxCraft groups native packages and Flatpaks separately.
@@ -85,7 +113,7 @@ LinuxCraft detects pacman, APT or DNF. The Flatpak catalog requires the official
 
 ## Release signatures
 
-We will sign LinuxCraft releases with the following OpenPGP key. [Download the public key](https://raw.githubusercontent.com/nordandev/LinuxCraft/main/packaging/linuxcraft-release-key.asc) to check its fingerprint.
+The executable, archive, release manifest and checksum list have detached OpenPGP signatures. [Download the public key](https://raw.githubusercontent.com/nordandev/LinuxCraft/main/packaging/linuxcraft-release-key.asc) and compare its full fingerprint before following the [verification instructions](docs/signing.md#verify-a-download-on-linux).
 
 | Property | Value |
 | :--- | :--- |
@@ -102,7 +130,7 @@ gpg --show-keys --with-fingerprint linuxcraft-release-key.asc
 
 ## Privacy
 
-LinuxCraft reads system information locally. It collects no telemetry and installs no background service. Package managers and update tools may contact their configured servers. Review copied reports and logs before sharing them, especially file paths and network addresses.
+LinuxCraft reads system information locally. It collects no telemetry and installs no background service. By default, the app requests release metadata from GitHub at startup. Choose Settings, New versions, Off to disable that request. Package managers contact their configured servers. Review reports and logs before sharing them, especially file paths and network addresses.
 
 ## Support
 
@@ -113,3 +141,5 @@ See the [keyboard shortcuts and accessibility notes](ACCESSIBILITY.md), [contrib
 ## License
 
 [MIT License](LICENSE) © 2026 Nordan.
+
+See the [Lucide and Feather notices](assets/LUCIDE-LICENSE.txt), [JetBrains Mono license](assets/fonts/JetBrainsMono-OFL.txt) and [Nerd Fonts license](assets/fonts/NerdFonts-LICENSE.txt).

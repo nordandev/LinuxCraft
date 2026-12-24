@@ -1,0 +1,29 @@
+<!-- Made by Nordan -->
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="128" viewBox="0 0 420 128">
+  <defs>
+    <radialGradient id="sky" cx="63%" cy="74%" r="62%">
+      <stop stop-color="#ed9854" stop-opacity=".48"/><stop offset="1" stop-color="#ed9854" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sun" x2="0" y2="1"><stop stop-color="#ffdf96"/><stop offset="1" stop-color="#ff9953"/></linearGradient>
+    <linearGradient id="snow" x2=".4" y2="1"><stop stop-color="#ffcd84"/><stop offset="1" stop-color="#986048"/></linearGradient>
+    <clipPath id="frame"><rect width="420" height="128" rx="12"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="420" height="128" fill="url(#sky)"/>
+    <circle cx="263" cy="79" r="60" fill="none" stroke="#ffca8a" stroke-opacity=".23"/>
+    <circle cx="263" cy="79" r="49" fill="url(#sun)"/>
+    <g fill="#ffe4c5">
+      <circle cx="187" cy="32" r="1"/><circle cx="364" cy="26" r="1.3"/><circle cx="117" cy="50" r="1.4"/>
+      <circle cx="153" cy="19" r="1"/><circle cx="215" cy="15" r=".7"/><circle cx="379" cy="47" r=".8"/>
+      <path d="M324 26l1.2 4.8 4.8 1.2-4.8 1.2L324 38l-1.2-4.8L318 32l4.8-1.2Z"/>
+    </g>
+    <path fill="#995d44" d="M109 124L197 62 218 74 247 53 302 92 375 57 420 82V128H109Z"/>
+    <path fill="#d88852" d="M197 62L218 74 247 53 214 86Z"/>
+    <path fill="#454049" d="M3 128L94 78 122 85 177 43 255 106 294 83 342 52 373 77 408 59 430 77V130Z"/>
+    <path fill="url(#snow)" d="M177 43L255 106 209 87 198 73 190 73 176 55 159 69 162 59 121 90Z"/>
+    <path fill="#262931" d="M177 53L205 86 177 73 151 94 158 78 121 107Z"/>
+    <path fill="url(#snow)" d="M342 52L373 77 352 67 342 60 321 85 317 80 268 105Z"/>
+    <path fill="#313139" d="M50 128L132 92 145 99 177 80 236 114 275 98 302 105 344 71 367 89 420 67V128Z"/>
+    <path fill="#1c1e24" d="M43 128L157 103 220 119 289 109 316 115 393 81 420 89V128Z"/>
+  </g>
+</svg>

@@ -1,0 +1,32 @@
+# Made by Nordan
+[package]
+name = "linuxcraft"
+version = "0.1.0"
+edition = "2024"
+authors = ["Nordan"]
+description = "Linux desktop setup and maintenance from a window or a terminal"
+license = "MIT"
+publish = false
+
+[features]
+default = ["gui"]
+gui = ["dep:iced", "dep:tokio", "dep:image", "dep:serde", "dep:serde_json", "dep:tempfile", "dep:semver", "dep:sha2"]
+
+[dependencies]
+iced = { version = "0.14", optional = true, default-features = false, features = ["tiny-skia", "tokio", "crisp", "svg", "image-without-codecs", "x11", "wayland"] }
+image = { version = "0.25", optional = true, default-features = false, features = ["png"] }
+serde = { version = "1", optional = true, features = ["derive"] }
+serde_json = { version = "1", optional = true }
+tempfile = { version = "3", optional = true }
+semver = { version = "1", optional = true }
+sha2 = { version = "0.10", optional = true }
+tokio = { version = "1", features = ["rt"], optional = true }
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+strip = true
+overflow-checks = true

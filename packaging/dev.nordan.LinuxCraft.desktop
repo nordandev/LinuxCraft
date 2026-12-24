@@ -1,0 +1,10 @@
+# Made by Nordan
+[Desktop Entry]
+Type=Application
+Name=LinuxCraft
+Comment=Manage applications and desktop settings
+Exec=linuxcraft --gui
+Icon=dev.nordan.LinuxCraft
+StartupWMClass=dev.nordan.LinuxCraft
+Categories=System;Settings;
+Terminal=false

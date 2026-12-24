@@ -11,7 +11,7 @@ body:
     id: location
     attributes:
       label: Where did you see the problem?
-      description: Give the LinuxCraft page and build date, or link to the affected document.
+      description: Give the LinuxCraft page and version from Settings under About, or link to the affected document.
     validations:
       required: true
   - type: input
