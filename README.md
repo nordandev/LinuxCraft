@@ -21,6 +21,7 @@
   <a href="#what-it-does">What it does</a> &middot;
   <a href="#review-a-change">Review a change</a> &middot;
   <a href="#platforms">Platforms</a> &middot;
+  <a href="#release-signatures">Release signatures</a> &middot;
   <a href="#privacy">Privacy</a> &middot;
   <a href="#support">Support</a> &middot;
   <a href="#license">License</a>
@@ -81,6 +82,23 @@ Items marked "Open" launch a separate settings panel or utility. Changes there f
 LinuxCraft is a Rust application built with Iced for Wayland and X11. We have tested the interface on Arch Linux with KDE Plasma and Hyprland on Wayland. X11, GNOME, Xfce, APT and DNF still need live testing.
 
 LinuxCraft detects pacman, APT or DNF. The Flatpak catalog requires the official Flathub remote for your account. If Flatpak is installed and the remote is missing, look for "Add Flathub for this account" under Updates.
+
+## Release signatures
+
+We will sign LinuxCraft releases with the following OpenPGP key. [Download the public key](https://raw.githubusercontent.com/nordandev/LinuxCraft/main/packaging/linuxcraft-release-key.asc) to check its fingerprint.
+
+| Property | Value |
+| :--- | :--- |
+| Owner | Nordan Dev (LinuxCraft releases) |
+| Algorithm | Ed25519 |
+| Fingerprint | `E66D 66D4 7E57 158A 1ADD 9420 C8F2 C488 E717 50DE` |
+| Expires | December 23, 2028 |
+
+To display the fingerprint without importing the key, run this command in the download folder.
+
+```sh
+gpg --show-keys --with-fingerprint linuxcraft-release-key.asc
+```
 
 ## Privacy
 
