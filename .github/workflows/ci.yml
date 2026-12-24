@@ -25,7 +25,8 @@ jobs:
       - name: Install Linux build and display dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libwayland-dev libgl1-mesa-dri xvfb xauth x11-utils dbus-x11
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libgl1-mesa-dri \
+            libx11-xcb1 libxcb-shm0 libxcb-render0 libxrandr2 libxi6 libxcursor1 xvfb xauth x11-utils dbus-x11
       - name: Test the terminal build
         run: cargo test --release --locked --no-default-features
       - name: Check all targets
