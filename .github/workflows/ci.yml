@@ -1,0 +1,96 @@
+# Made by Nordan
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: stable
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - name: Install Linux build and display dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libgl1-mesa-dri xvfb xauth x11-utils dbus-x11
+      - name: Test the terminal build
+        run: cargo test --release --locked --no-default-features
+      - name: Check all targets
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Test and build the desktop executable
+        run: |
+          cargo test --release --locked
+          cargo build --release --locked
+          target/release/linuxcraft --help
+          target/release/linuxcraft info
+          target/release/linuxcraft list > "$RUNNER_TEMP/tasks.txt"
+          test -s "$RUNNER_TEMP/tasks.txt"
+      - name: Start the desktop on an isolated X11 display
+        run: |
+          mkdir -p "$RUNNER_TEMP/profile/.config/linuxcraft"
+          echo '{"updates":"off"}' > "$RUNNER_TEMP/profile/.config/linuxcraft/settings.json"
+          HOME="$RUNNER_TEMP/profile" XDG_CONFIG_HOME="$RUNNER_TEMP/profile/.config" \
+            xvfb-run -a dbus-run-session -- bash -eu -c '
+              target/release/linuxcraft --gui &
+              app=$!
+              trap "kill $app 2>/dev/null || true" EXIT
+              for n in {1..30}; do
+                kill -0 "$app"
+                if xwininfo -root -tree | grep -q "\"LinuxCraft\""; then exit 0; fi
+                sleep 1
+              done
+              exit 1'
+      - name: Test Plasma and Time Machine in a disposable Arch Linux container
+        run: |
+          suite=$(cargo test --release --locked --no-run --message-format=json |
+            jq -r 'select(.profile.test and .target.name == "linuxcraft" and .executable != null) | .executable')
+          test -x "$suite"
+          docker run --rm -v "$suite:/suite:ro" archlinux:base bash -eu -c '
+            pacman -Syu --noconfirm --needed dolphin kconfig dbus libxkbcommon
+            dbus-uuidgen --ensure
+            profile=$(mktemp -d /tmp/linuxcraft-test-XXXXXXXXX)
+            export HOME="$profile" XDG_CONFIG_HOME="$profile/.config" LINUXCRAFT_TEST_HOME="$profile"
+            export XDG_CACHE_HOME="$profile/.cache" XDG_DATA_HOME="$profile/.local/share"
+            export XDG_STATE_HOME="$profile/.local/state" QT_QPA_PLATFORM=offscreen
+            mkdir -p "$XDG_CONFIG_HOME"
+            dbus-run-session -- /suite --ignored --test-threads=1'
+      - name: Build and verify the AppImage
+        run: |
+          curl -fsSL --retry 3 https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64 -o target/runtime-x86_64
+          cargo clippy --locked --manifest-path packaging/Cargo.toml -- -D warnings
+          cargo run --release --locked --manifest-path packaging/Cargo.toml -- target/release/linuxcraft target/runtime-x86_64 target/LinuxCraft.AppImage
+          target/LinuxCraft.AppImage --appimage-extract
+          cmp squashfs-root/AppRun target/release/linuxcraft
+          target/LinuxCraft.AppImage --appimage-extract-and-run --help
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: linuxcraft-linux-x86_64
+          path: target/LinuxCraft.AppImage
+          if-no-files-found: error
+  windows-preview:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - name: Check preview actions with sample data
+        run: cargo test --locked --profile preview gui::windows_preview::tests
+      - run: cargo build --profile preview --locked

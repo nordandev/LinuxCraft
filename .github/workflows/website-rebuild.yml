@@ -1,0 +1,30 @@
+# Made by Nordan
+name: Website rebuild
+
+on:
+  release:
+    types: [published, edited, deleted]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: linuxcraft-website
+  cancel-in-progress: false
+
+jobs:
+  rebuild:
+    if: github.event_name == 'workflow_dispatch' || (!github.event.release.draft && !github.event.release.prerelease)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Trigger the Cloudflare Pages build
+        env:
+          HOOK: ${{ secrets.CLOUDFLARE_PAGES_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "::error::Set CLOUDFLARE_PAGES_DEPLOY_HOOK in the repository's Actions secrets."
+            exit 1
+          fi
+          curl --fail --silent --show-error --retry 3 --max-time 30 --request POST "$HOOK" --output /dev/null
+          echo "Cloudflare Pages accepted the build request."

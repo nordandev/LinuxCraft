@@ -11,8 +11,9 @@ pub enum Icon {
     Tweaks,
     Wrench,
     Refresh,
+    History,
     Disc,
-    Clock,
+    Pause,
     Gauge,
     Search,
     Eye,
@@ -20,7 +21,6 @@ pub enum Icon {
     Check,
     Undo,
     Play,
-    Chevron,
     Terminal,
     Layers,
     PanelClose,
@@ -42,11 +42,12 @@ impl Icon {
             Self::Wrench => {
                 r#"<path d="M14.7 6.3a4 4 0 0 1 5.1-1l-3 3 1.9 1.9 3-3a4 4 0 0 1-5.4 5.4L8.6 20.3a2 2 0 0 1-2.9-2.9l7.7-7.7a4 4 0 0 1 1.3-3.4z"/>"#
             }
+            Self::History => r#"<path d="M3 11a9 9 0 1 1 2.7 7.4M3 5v6h6M12 7v5l3 2"/>"#,
             Self::Refresh => {
                 r#"<path d="M20 11a8 8 0 0 0-14.3-4L4 9"/><path d="M4 4v5h5"/><path d="M4 13a8 8 0 0 0 14.3 4L20 15"/><path d="M20 20v-5h-5"/>"#
             }
             Self::Disc => r#"<circle cx="12" cy="12" r="8.25"/><circle cx="12" cy="12" r="2.25"/>"#,
-            Self::Clock => r#"<circle cx="12" cy="12" r="8.25"/><path d="M12 7.5V12l3 2"/>"#,
+            Self::Pause => r#"<path d="M8 5v14M16 5v14"/>"#,
             Self::Gauge => {
                 r#"<path d="M4.5 18a8.25 8.25 0 1 1 15 0"/><path d="M12 14l4-4.5"/><circle cx="12" cy="14" r="1.25"/>"#
             }
@@ -57,12 +58,11 @@ impl Icon {
                 r#"<path d="M2.75 12S6 5.75 12 5.75 21.25 12 21.25 12 18 18.25 12 18.25 2.75 12 2.75 12z"/><circle cx="12" cy="12" r="2.75"/>"#
             }
             Self::Close => r#"<path d="M6 6l12 12M18 6 6 18"/>"#,
-            Self::Check => r#"<path d="M5 12.5l4.5 4.5L19 7.5"/>"#,
+            Self::Check => r#"<path stroke-width="3.2" d="M4.5 12.5l5 5L20 6.5"/>"#,
             Self::Undo => {
                 r#"<path d="M9 5 4.5 9.5 9 14"/><path d="M4.5 9.5H14a5.5 5.5 0 0 1 0 11H9"/>"#
             }
             Self::Play => r#"<path d="M7.5 4.75v14.5L19 12 7.5 4.75z"/>"#,
-            Self::Chevron => r#"<path d="M9.5 6l6 6-6 6"/>"#,
             Self::Terminal => {
                 r#"<rect x="3.25" y="4.75" width="17.5" height="14.5" rx="2"/><path d="M7 9.5l3 2.5-3 2.5M12.5 15h4.5"/>"#
             }

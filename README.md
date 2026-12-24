@@ -5,7 +5,7 @@
 <h1 align="center">LinuxCraft</h1>
 
 <p align="center">
-  Install apps, adjust desktop settings and check system health on Linux. Review package commands before you run them.
+  Install apps, change desktop settings and check system health on Linux. Time Machine lets you undo desktop switches.
 </p>
 
 <p align="center">
@@ -13,7 +13,7 @@
   <a href="https://iced.rs/"><img alt="Iced" src="https://img.shields.io/badge/GUI-Iced-525965?style=flat-square"></a>
   <a href="#platforms"><img alt="Linux on Wayland and X11" src="https://img.shields.io/badge/Linux-Wayland%20%7C%20X11-ffb452?style=flat-square"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-3a3a3a?style=flat-square"></a>
-  <a href="https://github.com/nordandev/LinuxCraft/releases/tag/0.1.0"><img alt="Release 0.1.0" src="https://img.shields.io/badge/release-0.1.0-ffb452?style=flat-square"></a>
+  <a href="https://github.com/nordandev/LinuxCraft/releases/tag/0.2.0"><img alt="Release 0.2.0" src="https://img.shields.io/badge/release-0.2.0-ffb452?style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -29,19 +29,18 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/desktop-tweaks.png" alt="LinuxCraft Desktop tweaks with eight KWin settings for window focus, snapping and tiling on KDE Plasma" width="100%">
+  <img src="docs/screenshots/overview.png" alt="LinuxCraft system overview on Arch Linux with KDE Plasma" width="100%">
 </p>
 
 ## Download
 
-[Download LinuxCraft 0.1.0 for Linux x86_64](https://github.com/nordandev/LinuxCraft/releases/download/0.1.0/LinuxCraft-0.1.0-linux-x86_64.tar.gz) or browse [all release files](https://github.com/nordandev/LinuxCraft/releases/tag/0.1.0). The archive includes the desktop app, its icon, a desktop entry and license notices.
+[Download LinuxCraft 0.2.0 for Linux x86_64](https://github.com/nordandev/LinuxCraft/releases/download/0.2.0/LinuxCraft-0.2.0-linux-x86_64.AppImage) or browse [all release files](https://github.com/nordandev/LinuxCraft/releases/tag/0.2.0). The AppImage includes the desktop app, its icon, a desktop entry and license notices.
 
-[Verify the signature](docs/signing.md#verify-a-download-on-linux) before opening the archive. From the download folder, run
+[Verify the signature](docs/signing.md#verify-a-download-on-linux) before running the AppImage. From the download folder, run
 
 ```sh
-tar -xzf LinuxCraft-0.1.0-linux-x86_64.tar.gz
-cd LinuxCraft-0.1.0
-./linuxcraft --gui
+chmod +x LinuxCraft-0.2.0-linux-x86_64.AppImage
+./LinuxCraft-0.2.0-linux-x86_64.AppImage --gui
 ```
 
 See [desktop installation](docs/install.md) for a launcher and [the changelog](CHANGELOG.md) for release notes.
@@ -74,16 +73,17 @@ Press <kbd>Ctrl</kbd>+<kbd>K</kbd> to search the task catalog. For example, sear
 | Page | What you can do |
 | :--- | :--- |
 | System overview | See your distribution and kernel version. Check how much memory and disk space you use. Copy a system report with the hostname hidden. |
-| Applications | Browse 296 native package entries and 45 Flatpaks. Filter by category or installation status. Availability depends on your repositories. |
-| Desktop tweaks | Review a setting, change its value or open an installed settings panel. The "Changed" filter shows settings you changed in this window. |
+| Applications | Browse 305 native package entries and 52 Flatpaks. Availability depends on your repositories. Review removal of supported installed apps. |
+| Desktop tweaks | Apply a switch immediately or open an installed settings panel. The "Changed" filter shows settings you changed in this window. |
 | Updates | Review updates for the system, Flatpak apps and Rust toolchains. On APT systems you can refresh package lists first. |
 | Storage | Inspect partitions, journal size and package caches. On Arch Linux, list orphaned packages and preview which cached packages you can remove. |
 | Diagnostics | Check failed services and boot logs, inspect hardware and network connections, or look for conflicting power and firewall tools. |
-| Settings | Choose a theme, check for reverted preferences, show tips and manage LinuxCraft updates. |
+| Time Machine | Compare saved and current switch values. Undo a change, roll back a session or re-apply settings that changed. |
+| Settings | Choose a theme and accent color, check for reverted preferences, show tips and manage LinuxCraft updates. |
 
 Settings are stored in `$XDG_CONFIG_HOME/linuxcraft/settings.json` or `~/.config/linuxcraft/settings.json`. Desktop checks run when the app opens or when you choose "Check now". They compare saved preferences with their current values and leave changes for you to review.
 
-"Notify" checks GitHub Releases at startup and displays new versions in the app. "Install" applies a verified release to a user-owned copy in your home directory. Reopen LinuxCraft to use the new version. "Off" stops automatic checks. These settings are separate from system package updates.
+"Install" is the default for new 0.2.0 installations. Existing update choices stay in place. "Notify" checks GitHub Releases at startup and displays new versions in the app. "Install" applies a verified release to a user-owned copy in your home directory. Reopen LinuxCraft to use the new version. "Off" stops automatic checks. These settings are separate from system package updates.
 
 <p align="center">
   <img src="docs/screenshots/settings.png" alt="LinuxCraft appearance, reverted settings checks, tips and update preferences" width="100%">
@@ -101,19 +101,25 @@ Settings are stored in `$XDG_CONFIG_HOME/linuxcraft/settings.json` or `~/.config
 
 Run LinuxCraft as your regular user. Commands that need administrator access use `sudo`. If a command fails, LinuxCraft stops the plan. Earlier changes stay in effect.
 
-On Plasma 6 with Dolphin installed, open Desktop tweaks and select "Restore open tabs on startup". Review the command and choose "Apply change". LinuxCraft reads the saved value again. Reopen Dolphin if the change is not visible yet.
+On Plasma 6 with Dolphin installed, open [Desktop tweaks](docs/screenshots/desktop-tweaks.png) and toggle "Restore open tabs on startup". LinuxCraft applies the change immediately and reads the saved value again. Use [Time Machine](docs/time-machine.md) to restore its previous value, even after you close LinuxCraft. Reopen Dolphin if the change is not visible yet.
+
+Select "Run check" for a read-only check. Its result appears in a notification without moving you away from the list. You can expand long results or copy the full output.
+
+A red dot marks high-risk actions. Read the warning before continuing. For example, trimming the package cache permanently deletes older archives. You can cancel before LinuxCraft opens a terminal.
 
 Items marked "Open" launch a separate settings panel or utility. Changes there follow that tool's confirmation rules.
 
+The [0.2.0 task guide](docs/tasks.md) covers setup profiles, cleanup, terminal confirmation, optional history and local MCP integration.
+
 ## Platforms
 
-LinuxCraft is a Rust application built with Iced for Wayland and X11. We have tested the interface on Arch Linux with KDE Plasma and Hyprland on Wayland. X11, GNOME, Xfce, APT and DNF still need live testing.
+LinuxCraft is a Rust application built with Iced for Wayland and X11. We tested the 0.2.0 AppImage on Arch Linux with KDE Plasma using Wayland and XWayland. Native X11 sessions, Hyprland, GNOME, Xfce, APT and DNF still need live testing for this release.
 
 LinuxCraft detects pacman, APT or DNF. The Flatpak catalog requires the official Flathub remote for your account. If Flatpak is installed and the remote is missing, look for "Add Flathub for this account" under Updates.
 
 ## Release signatures
 
-The executable, archive, release manifest and checksum list have detached OpenPGP signatures. [Download the public key](https://raw.githubusercontent.com/nordandev/LinuxCraft/main/packaging/linuxcraft-release-key.asc) and compare its full fingerprint before following the [verification instructions](docs/signing.md#verify-a-download-on-linux).
+The executable, AppImage, release manifest and checksum list have detached OpenPGP signatures. [Download the public key](https://raw.githubusercontent.com/nordandev/LinuxCraft/main/packaging/linuxcraft-release-key.asc) and compare its full fingerprint before following the [verification instructions](docs/signing.md#verify-a-download-on-linux).
 
 | Property | Value |
 | :--- | :--- |
@@ -130,7 +136,7 @@ gpg --show-keys --with-fingerprint linuxcraft-release-key.asc
 
 ## Privacy
 
-LinuxCraft reads system information locally. It collects no telemetry and installs no background service. By default, the app requests release metadata from GitHub at startup. Choose Settings, New versions, Off to disable that request. Package managers contact their configured servers. Review reports and logs before sharing them, especially file paths and network addresses.
+LinuxCraft reads system information locally. It collects no telemetry. Time Machine saves switch snapshots locally. Optional action history stores task IDs, times and outcomes separately. You can enable daily notifications at sign-in in Settings. By default, the app requests release metadata from GitHub at startup. Choose Settings, New versions, Off to disable that request. Package managers contact their configured servers. Review reports and logs before sharing them, especially file paths and network addresses.
 
 ## Support
 

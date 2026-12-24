@@ -1,9 +1,22 @@
 // Made by Nordan
 mod health;
+mod history;
+mod hyprsave;
+mod inline;
+mod local;
+mod network;
+mod profiles;
 mod settings;
+mod smooth;
+mod thumbnails;
+mod time_machine;
 mod tools;
+mod trash;
+mod tray;
 mod updates;
 mod view;
+#[cfg(windows)]
+mod windows_preview;
 use settings::{Appearance, Choice, Preferences, Updates};
 
 use crate::catalog::{Item, Mode, Page, Step, catalog, plan, preview};
@@ -17,6 +30,8 @@ use std::process::Command;
 type Id = &'static str;
 type Screen<'a> = Element<'a, Message>;
 const PENGUIN: &[u8] = include_bytes!("../assets/linuxcraft.png");
+const INITIAL_SIZE: Size = Size::new(1080., 720.);
+const COMPACT_WIDTH: f32 = 860.;
 
 pub fn run() -> Result<(), String> {
     let pixels = image::load_from_memory(PENGUIN)
@@ -27,7 +42,7 @@ pub fn run() -> Result<(), String> {
         window::icon::from_rgba(pixels.into_raw(), width, height).map_err(|e| e.to_string())?;
     let settings = window::Settings {
         icon: Some(icon),
-        size: Size::new(1080., 720.),
+        size: INITIAL_SIZE,
         min_size: Some(Size::new(760., 540.)),
         position: window::Position::Centered,
         ..Default::default()
@@ -41,7 +56,12 @@ pub fn run() -> Result<(), String> {
         ..settings
     };
     iced::application(App::new, App::update, App::view)
-        .title("LinuxCraft")
+        .antialiasing(true)
+        .title(if cfg!(windows) {
+            "LinuxCraft - Windows UI preview (sample data)"
+        } else {
+            "LinuxCraft"
+        })
         .font(&include_bytes!("../assets/fonts/JetBrainsMonoNerdFont-Regular.ttf")[..])
         .font(&include_bytes!("../assets/fonts/JetBrainsMonoNerdFont-SemiBold.ttf")[..])
         .default_font(view::MONO)
@@ -57,9 +77,13 @@ pub fn run() -> Result<(), String> {
             text_color: app.palette().ink,
         })
         .window(settings)
-        .subscription(|_| {
+        .subscription(|app| {
             iced::Subscription::batch([
                 iced::event::listen_with(|event, status, _| match event {
+                    iced::Event::Window(window::Event::Focused) => Some(Message::WindowFocus(true)),
+                    iced::Event::Window(window::Event::Unfocused) => {
+                        Some(Message::WindowFocus(false))
+                    }
                     iced::Event::Keyboard(keyboard::Event::KeyPressed {
                         key: Key::Named(Named::Escape),
                         repeat: false,
@@ -71,6 +95,16 @@ pub fn run() -> Result<(), String> {
                     _ => None,
                 }),
                 window::resize_events().map(|(_, size)| Message::Resize(size)),
+                if app.notice.as_ref().is_some_and(inline::Notice::animating) {
+                    window::frames().map(|now| Message::Notice(inline::Event::Frame(now)))
+                } else {
+                    iced::Subscription::none()
+                },
+                if app.animating_logo() {
+                    iced::time::every(std::time::Duration::from_millis(60)).map(|_| Message::Spin)
+                } else {
+                    iced::Subscription::none()
+                },
             ])
         })
         .run()
@@ -79,9 +113,11 @@ pub fn run() -> Result<(), String> {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Action {
+    Time(time_machine::Command),
     Page(Page),
     Search,
     Collapse,
+    RotateLogo,
     Refresh,
     Health,
     Set(Choice),
@@ -90,7 +126,10 @@ enum Action {
     PasteApps,
     Filter(Id),
     Toggle(Id),
+    Run(Id),
     Inspect(Id),
+    Remove(Id),
+    Local(local::Entry),
     Clear,
     Review,
     Apply,
@@ -100,24 +139,62 @@ enum Action {
 
 #[derive(Debug, Clone)]
 enum Message {
+    Machine(
+        time_machine::Command,
+        Result<time_machine::ResultSet, String>,
+    ),
     Activate(Action),
+    Ran(Id, Result<String, String>),
+    Notice(inline::Event),
+    PickAccent(settings::Accent),
     Query(String),
+    Input(String),
+    Prepared(local::Entry, Result<Box<local::Job>, String>),
+    Listed(Id, Result<String, String>),
     AppList(Option<String>),
     Key(keyboard::Event),
     Resize(Size),
-    Loaded(Box<(System, Vec<Item>, Vec<tools::Tool>)>),
+    WindowFocus(bool),
+    Spin,
+    Loaded(Box<Snapshot>),
     HealthReport(String),
     Updated(updates::Status),
     Complete(Result<String, String>),
+}
+
+#[derive(Debug, Clone)]
+struct Snapshot {
+    system: System,
+    items: Vec<Item>,
+    tools: Vec<tools::Tool>,
+    local: Vec<local::Entry>,
+}
+
+impl Snapshot {
+    fn new(system: System, items: Vec<Item>, tools: Vec<tools::Tool>) -> Self {
+        let local = local::discover(&system);
+        Self {
+            system,
+            items,
+            tools,
+            local,
+        }
+    }
 }
 
 struct Review {
     title: Id,
     ids: Vec<Id>,
     steps: Vec<Step>,
+    removal: bool,
+    warning: String,
+    warn_before_run: bool,
 }
 
 enum Detail {
+    Restore(time_machine::Command),
+    Input(local::Entry, String),
+    Confirm(local::Entry, Box<local::Job>),
     Review(Review),
     Report {
         title: Id,
@@ -127,21 +204,35 @@ enum Detail {
 }
 
 struct App {
+    #[cfg(windows)]
+    preview: bool,
     system: System,
     items: Vec<Item>,
     tools: Vec<tools::Tool>,
+    local: Vec<local::Entry>,
     page: Page,
+    machine: time_machine::Machine,
     query: String,
     filter: Id,
     queue: Vec<Id>,
+    running: Vec<Id>,
+    refresh_pending: bool,
+    notice: Option<inline::Notice>,
     changed: Vec<Id>,
+    hyprland: Vec<Step>,
+    tray: tray::Tray,
+    background_updates: bool,
     detail: Option<Detail>,
     busy: Option<Id>,
     focus: Option<Action>,
     collapsed: bool,
-    compact: bool,
+    window_width: f32,
+    window_focused: bool,
+    logo_frame: u16,
+    desktop_motion: bool,
     copied: bool,
     prefs: Preferences,
+    accent_draft: Option<settings::Accent>,
     config_error: Option<String>,
     system_light: bool,
     update_status: updates::Status,
@@ -162,8 +253,30 @@ fn background<T: Send + 'static>(
     )
 }
 
-fn review_packages(ids: &[Id]) -> Result<String, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+pub fn watch() -> Result<(), String> {
+    tray::watch()
+}
+
+pub(crate) fn review_terminal(
+    ids: &[&str],
+    steps: &[Step],
+    from_mcp: bool,
+) -> Result<String, String> {
+    let expected = preview(steps);
+    let mut args = vec![expected.as_str()];
+    args.extend_from_slice(ids);
+    terminal(
+        if from_mcp {
+            "--review-request"
+        } else {
+            "--review-plan"
+        },
+        &args,
+    )
+}
+
+fn terminal(flag: &str, ids: &[&str]) -> Result<String, String> {
+    let exe = updates::launcher().map_err(|e| e.to_string())?;
     for (program, flags) in [
         ("foot", &[][..]),
         ("kitty", &[]),
@@ -183,8 +296,10 @@ fn review_packages(ids: &[Id]) -> Result<String, String> {
         let result = Command::new(program)
             .args(flags)
             .arg(&exe)
-            .arg("--review")
+            .arg(flag)
             .args(ids)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
             .status();
         if let Ok(code) = result {
             if code.code() == Some(cli::CANCEL_CODE.into()) {
@@ -195,51 +310,83 @@ fn review_packages(ids: &[Id]) -> Result<String, String> {
                     "{program} closed with {code}. Check the transaction before retrying."
                 ));
             }
-            return Ok("Terminal closed. Check the refreshed package list for changes.".into());
+            return Ok("Terminal closed. Check the refreshed system state before retrying.".into());
         }
     }
-    Err(format!(
-        "No supported terminal opened. Run {} run {} in your terminal.",
-        exe.display(),
-        ids.join(" ")
-    ))
+    Err("No supported terminal opened. Check your terminal installation.".into())
 }
 
 impl App {
     fn new() -> (Self, Task<Message>) {
-        let prefs = settings::config_path().and_then(|path| Preferences::read(&path));
+        let prefs = if cfg!(windows) {
+            Ok(Preferences::default())
+        } else {
+            settings::config_path().and_then(|path| Preferences::read(&path))
+        };
         let config_error = prefs
             .as_ref()
             .err()
             .map(|e| format!("Cannot read settings. Your file was kept. {e}"));
         let mut app = Self {
+            #[cfg(windows)]
+            preview: true,
             system: System::default(),
             items: vec![],
             tools: vec![],
+            local: vec![],
             page: Page::Overview,
+            machine: time_machine::Machine::default(),
             query: String::new(),
             filter: "All",
             queue: vec![],
+            running: vec![],
+            refresh_pending: false,
+            notice: None,
             changed: vec![],
+            hyprland: vec![],
+            tray: tray::Tray::default(),
+            background_updates: !cfg!(windows) && tray::enabled(),
             detail: None,
             busy: None,
             focus: None,
             collapsed: false,
-            compact: false,
+            window_width: INITIAL_SIZE.width,
+            window_focused: true,
+            logo_frame: 0,
+            desktop_motion: true,
             copied: false,
             prefs: prefs.unwrap_or_default(),
+            accent_draft: None,
             config_error,
             system_light: false,
             update_status: updates::Status::Idle,
             drift: None,
             check_tweaks: false,
         };
+        #[cfg(windows)]
+        if app.preview {
+            app.load_preview();
+            return (app, Task::none());
+        }
         let mut task = app.refresh();
         if app.prefs.updates != Updates::Off && app.config_error.is_none() {
             let install = app.prefs.updates == Updates::Install;
             task = Task::batch([task, app.check_updates(install)]);
         }
         (app, task)
+    }
+
+    fn rotate_logo(&self) -> bool {
+        self.prefs.rotate_logo.unwrap_or(self.desktop_motion)
+    }
+
+    fn animating_logo(&self) -> bool {
+        self.window_focused
+            && self.page == Page::Overview
+            && self.detail.is_none()
+            && self.query.is_empty()
+            && !self.system.distro.is_empty()
+            && self.rotate_logo()
     }
 
     fn light(&self) -> bool {
@@ -259,6 +406,9 @@ impl App {
     }
 
     fn save_preferences(&mut self) {
+        if cfg!(windows) {
+            return;
+        }
         if self.config_error.is_none()
             && let Err(e) = settings::config_path().and_then(|path| self.prefs.save(&path))
         {
@@ -271,9 +421,24 @@ impl App {
     fn configure(&mut self, choice: Choice) -> Task<Message> {
         use Choice::*;
         match choice {
+            DefaultAccent => {
+                self.accent_draft = Some(settings::Accent::default());
+                return Task::none();
+            }
+            CancelAccent => {
+                self.accent_draft = None;
+                return Task::none();
+            }
+            SaveAccent => {
+                if let Some(accent) = self.accent_draft.take() {
+                    self.prefs.accent = accent;
+                    #[cfg(windows)]
+                    self.save_preview_accent();
+                }
+            }
             Theme(mode) => {
                 self.prefs.appearance = mode;
-                if mode == Appearance::System {
+                if mode == Appearance::System && !cfg!(windows) {
                     self.system_light = settings::system_light();
                 }
             }
@@ -291,6 +456,19 @@ impl App {
                 self.prefs.kernel = self.system.kernel.clone();
             }
             Tips => self.prefs.tips = !self.prefs.tips,
+            History => self.prefs.history = !self.prefs.history,
+            BackgroundUpdates => {
+                let enable = !self.background_updates;
+                match tray::autostart(enable) {
+                    Ok(()) => self.background_updates = enable,
+                    Err(error) => self.report("Background update checks", Err(error)),
+                }
+                return top();
+            }
+            Tray => {
+                self.prefs.tray = !self.prefs.tray;
+                self.tray.sync(self.prefs.tray, &self.update_status);
+            }
             CheckTweaks => {
                 self.check_tweaks = true;
                 return self.refresh();
@@ -323,13 +501,18 @@ impl App {
     }
 
     fn refresh(&mut self) -> Task<Message> {
+        if !self.running.is_empty() {
+            self.refresh_pending = true;
+            return Task::none();
+        }
+        self.refresh_pending = false;
         self.busy = Some("Reading system information…");
         background(
             || {
                 let system = System::detect();
                 let items = catalog(&system);
                 let tools = tools::discover(&system.desktop);
-                Box::new((system, items, tools))
+                Box::new(Snapshot::new(system, items, tools))
             },
             Message::Loaded,
         )
@@ -372,7 +555,12 @@ impl App {
             .iter()
             .filter(|t| t.page == self.page)
             .map(|t| t.group);
-        for group in built_in.chain(native) {
+        let local = self
+            .local
+            .iter()
+            .filter(|e| e.page == self.page)
+            .map(|e| e.group);
+        for group in built_in.chain(native).chain(local) {
             if !groups.contains(&group) {
                 groups.push(group)
             }
@@ -405,23 +593,66 @@ impl App {
                 .map_or("Review command", |i| i.title)
         };
         match plan(&self.items, &ids) {
-            Ok(steps) => self.detail = Some(Detail::Review(Review { title, ids, steps })),
+            Ok(steps) => {
+                let warn_before_run = !from_queue
+                    && self
+                        .items
+                        .iter()
+                        .any(|item| ids.contains(&item.id) && item.high_risk());
+                let warning = self
+                    .items
+                    .iter()
+                    .filter(|item| {
+                        ids.contains(&item.id)
+                            && item.page != Page::Apps
+                            && item.step.mode == Mode::Interactive
+                    })
+                    .map(Item::risk_detail)
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                self.detail = Some(Detail::Review(Review {
+                    title,
+                    ids,
+                    steps,
+                    removal: false,
+                    warn_before_run,
+                    warning,
+                }));
+            }
             Err(e) => self.report("Cannot build a plan", Err(e)),
         }
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::Machine(command, result) => return self.finish_machine(command, result),
+            Message::Ran(id, result) => return self.finish_inline(id, result),
+            Message::Notice(event) => return self.update_notice(event),
+            Message::WindowFocus(focused) => self.window_focused = focused,
+            Message::Spin if self.animating_logo() => {
+                self.logo_frame = (self.logo_frame + 1) % view::SPIN_FRAMES;
+            }
             Message::Resize(size) => {
-                let compact = size.width < 860.;
-                if compact != self.compact {
-                    self.compact = compact;
+                let compact = size.width < COMPACT_WIDTH;
+                if compact != (self.window_width < COMPACT_WIDTH) {
                     self.collapsed = compact;
                 }
+                self.window_width = size.width;
             }
             Message::Loaded(data) => {
                 self.busy = None;
-                (self.system, self.items, self.tools) = *data;
+                self.machine.reload();
+                let Snapshot {
+                    system,
+                    items,
+                    tools,
+                    local,
+                } = *data;
+                self.system = system;
+                self.items = items;
+                self.tools = tools;
+                self.local = local;
+                self.desktop_motion = settings::desktop_motion(&self.system.desktop, &self.items);
                 if self.prefs.appearance == Appearance::System {
                     self.system_light = settings::system_light();
                 }
@@ -440,25 +671,85 @@ impl App {
                 self.queue
                     .retain(|id| self.items.iter().any(|i| i.id == *id && !i.installed));
             }
-            Message::Updated(status) => self.update_status = status,
+            Message::Updated(status) => {
+                self.tray.sync(self.prefs.tray, &status);
+                self.update_status = status;
+            }
+            Message::Listed(title, result) => {
+                self.busy = None;
+                self.report(title, result);
+                return top();
+            }
+            Message::Prepared(entry, result) => {
+                self.busy = None;
+                match result {
+                    Ok(job) => self.detail = Some(Detail::Confirm(entry, job)),
+                    Err(e) => self.report(entry.title, Err(e)),
+                }
+                if self.warning_open() {
+                    self.focus = Some(Action::Back);
+                    return operation::focus("no-input");
+                }
+                return top();
+            }
             Message::HealthReport(report) => {
                 self.busy = None;
                 self.report("Health check", Ok(report));
                 return top();
             }
-            Message::Complete(result) => {
+            Message::Complete(mut result) => {
                 self.busy = None;
+                let completed = matches!(&result, Ok(message) if message!=cli::CANCELLED);
                 let mut save = false;
+                if self.prefs.history {
+                    let (ids, terminal) = match &self.detail {
+                        Some(Detail::Review(review)) => {
+                            let mut ids = review.ids.clone();
+                            if review.removal {
+                                ids.insert(0, "remove");
+                            }
+                            (
+                                ids,
+                                review.steps.iter().any(|s| s.mode == Mode::Interactive),
+                            )
+                        }
+                        Some(Detail::Confirm(e, _)) if e.id != "clear-history" => (
+                            vec![e.id],
+                            crate::advanced::find(e.id).is_some()
+                                || matches!(
+                                    e.id,
+                                    "custom-command" | "swap-create" | "tpm-enroll" | "io-change"
+                                ),
+                        ),
+                        _ => (vec![], false),
+                    };
+                    let outcome = match &result {
+                        Err(_) => "failed",
+                        Ok(s) if s == cli::CANCELLED => "cancelled",
+                        Ok(_) if terminal => "terminal",
+                        Ok(_) => "ok",
+                    };
+                    if !ids.is_empty()
+                        && let Err(e) = history::record(&ids, outcome)
+                    {
+                        let (Ok(body) | Err(body)) = &mut result;
+                        body.push_str(&format!("\nHistory unavailable. {e}"));
+                    }
+                }
                 let title = match &self.detail {
+                    Some(Detail::Confirm(entry, _)) => entry.title,
                     Some(Detail::Review(review)) => {
-                        if matches!(&result, Ok(message) if message!=cli::CANCELLED) {
+                        if completed {
                             self.queue.retain(|id| !review.ids.contains(id));
-                            if review.steps[0].mode == Mode::Tweak {
-                                let id = review.ids[0];
-                                save = self.prefs.record(&review.steps[0], id);
-                                if !self.changed.contains(&id) {
-                                    self.changed.push(id);
-                                }
+                            for item in self.items.iter().filter(|i| {
+                                review.ids.contains(&i.id) && i.step.mode == Mode::Tweak
+                            }) {
+                                save |= inline::record_tweak(
+                                    &mut self.prefs,
+                                    &mut self.hyprland,
+                                    &mut self.changed,
+                                    item,
+                                );
                             }
                         }
                         review.title
@@ -468,11 +759,25 @@ impl App {
                 if save {
                     self.save_preferences();
                 }
+                if matches!(&self.detail, Some(Detail::Confirm(_, job)) if matches!(job.as_ref(), local::Job::Network(..)))
+                    || matches!(&self.detail, Some(Detail::Review(review)) if review.steps.iter().all(|step| step.mode == Mode::Inspect))
+                {
+                    self.detail = None;
+                    return self.notify(title, result);
+                }
                 self.report(title, result);
                 return self.refresh();
             }
             _ if self.busy.is_some() => (),
+            Message::Query(_) | Message::AppList(_) if self.warning_open() => (),
+            Message::PickAccent(accent) => self.accent_draft = Some(accent),
+            Message::Input(value) => {
+                if let Some(Detail::Input(_, input)) = &mut self.detail {
+                    *input = value;
+                }
+            }
             Message::Query(value) => {
+                self.accent_draft = None;
                 self.focus = Some(Action::Search);
                 self.query = value;
                 self.detail = None;
@@ -503,7 +808,13 @@ impl App {
                 }
                 Key::Named(Named::Enter | Named::Space) if !repeat => {
                     if let Some(action) = self.focus {
-                        return self.activate(action);
+                        let task = self.activate(action);
+                        if matches!(action, Action::Toggle(_) | Action::Run(_))
+                            && !self.warning_open()
+                        {
+                            self.focus = Some(action);
+                        }
+                        return task;
                     }
                 }
                 Key::Named(Named::PageDown | Named::PageUp) => {
@@ -564,12 +875,50 @@ impl App {
         Ok(())
     }
 
+    fn warning_open(&self) -> bool {
+        match &self.detail {
+            Some(Detail::Restore(_)) => true,
+            Some(Detail::Review(review)) => review.warn_before_run,
+            Some(Detail::Confirm(entry, _)) => {
+                entry.input.is_none() && entry.detail.starts_with("High risk")
+            }
+            _ => false,
+        }
+    }
+
     fn activate(&mut self, action: Action) -> Task<Message> {
         use Action::*;
+        if self.warning_open() {
+            match action {
+                Back => {
+                    self.detail = None;
+                    self.focus = None;
+                    return Task::none();
+                }
+                Apply => {
+                    if let Some(Detail::Restore(command)) = self.detail {
+                        return self.run_machine(command);
+                    }
+                }
+                _ => return Task::none(),
+            }
+        }
         self.copied = false;
         self.focus = None;
+        if let Time(command) = action {
+            return self.machine_action(command);
+        }
+        #[cfg(windows)]
+        if self.preview
+            && let Some(task) = self.preview_action(action)
+        {
+            return task;
+        }
         match action {
+            Time(_) => unreachable!(),
             Page(page) => {
+                self.dismiss_notice();
+                self.accent_draft = None;
                 self.page = page;
                 self.query.clear();
                 self.detail = None;
@@ -584,6 +933,12 @@ impl App {
                 self.focus = Some(Search);
                 return Task::batch([operation::focus("search"), operation::select_all("search")]);
             }
+            RotateLogo => {
+                self.prefs.rotate_logo = Some(!self.rotate_logo());
+                self.logo_frame = 0;
+                self.save_preferences();
+                return Task::none();
+            }
             Refresh => return self.refresh(),
             Set(choice) => return self.configure(choice),
             Health => {
@@ -597,9 +952,12 @@ impl App {
             }
             PasteApps => return clipboard::read().map(Message::AppList),
             Open(index) => {
-                if let Some(tool) = self.tools.get(index)
-                    && let Err(error) = tool.open()
-                {
+                let Some(tool) = self.tools.get(index) else {
+                    return Task::none();
+                };
+                if tool.high_risk() {
+                    self.review_tool(tool.clone());
+                } else if let Err(error) = tool.open() {
                     self.report("Could not open tool", Err(error));
                 } else {
                     self.focus = Some(action);
@@ -612,22 +970,50 @@ impl App {
                     self.queue.retain(|x| *x != id);
                 } else {
                     self.queue.push(id);
+                    if let Some(item) = self
+                        .items
+                        .iter()
+                        .find(|item| item.id == id && item.high_risk())
+                    {
+                        return self.notify(item.title, Ok(item.risk_detail()));
+                    }
                 }
-                self.focus = Some(Toggle(id));
                 return Task::none();
             }
             Clear => {
                 self.queue.clear();
                 return Task::none();
             }
+            Run(id) => return self.run_inline(id),
             Inspect(id) => self.review(vec![id], false),
+            Local(entry) => return self.start_local(entry),
+            Remove(id) => {
+                if let Some(item) = self.items.iter().find(|i| i.id == id) {
+                    match crate::catalog::removal::plan(item) {
+                        Ok(step)=>self.detail=Some(Detail::Review(crate::gui::Review{
+                            title:item.title, ids:vec![id], steps:vec![step], removal:true, warn_before_run:true,
+                            warning:"High risk. Removal can affect other applications. Check the package manager's final list.".into()
+                        })),
+                        Err(e)=>self.report("Cannot remove app",Err(e)),
+                    }
+                }
+            }
             Review => self.review(self.queue.clone(), true),
             Apply => {
+                if let Some(Detail::Input(entry, value)) = &self.detail {
+                    return self.submit_input(*entry, value.clone());
+                }
+                if let Some(Detail::Confirm(_, job)) = &self.detail {
+                    let job = job.clone();
+                    self.busy = Some("Running task...");
+                    return background(move || job.apply(), Message::Complete);
+                }
                 let Some(Detail::Review(review)) = &self.detail else {
                     return Task::none();
                 };
                 let ids = review.ids.clone();
                 let steps = review.steps.clone();
+                let removal = review.removal;
                 let interactive = steps.iter().any(|s| s.mode == Mode::Interactive);
                 self.busy = Some(if interactive {
                     "Review the commands in your terminal…"
@@ -636,15 +1022,26 @@ impl App {
                 });
                 return background(
                     move || {
-                        if interactive {
-                            return review_packages(&ids);
+                        if removal {
+                            return terminal("--review-remove", &[ids[0], &steps[0].line()]);
                         }
-                        cli::inspect(&steps[0])
+                        if interactive {
+                            return review_terminal(&ids, &steps, false);
+                        }
+                        steps
+                            .iter()
+                            .map(cli::inspect)
+                            .collect::<Result<Vec<_>, _>>()
+                            .map(|reports| reports.join("\n"))
                     },
                     Message::Complete,
                 );
             }
             Back => {
+                if self.dismiss_notice() && self.detail.is_none() {
+                    return Task::none();
+                }
+                self.accent_draft = None;
                 if self.detail.take().is_none() {
                     self.query.clear();
                     self.filter = "All";
@@ -652,6 +1049,8 @@ impl App {
             }
             Copy => {
                 let body = match &self.detail {
+                    Some(Detail::Input(..) | Detail::Restore(_)) => return Task::none(),
+                    Some(Detail::Confirm(_, job)) => job.describe(),
                     Some(Detail::Review(review)) => preview(&review.steps),
                     Some(Detail::Report { body, .. }) => body.clone(),
                     None => self.system.report_for_sharing(),
@@ -660,18 +1059,29 @@ impl App {
                 return clipboard::write(body);
             }
         }
+        if self.warning_open() {
+            self.focus = Some(Back);
+            return operation::focus("no-input");
+        }
         top()
     }
 
     fn controls(&self) -> Vec<Action> {
+        if self.warning_open() {
+            return vec![Action::Back, Action::Apply];
+        }
         let mut controls = vec![Action::Collapse];
         controls.push(Action::Search);
         controls.extend(Page::ALL.map(Action::Page));
+        controls.push(Action::Page(Page::TimeMachine));
         controls.push(Action::Page(Page::Settings));
         controls.push(Action::Set(Choice::QuickTheme));
         if let Some(detail) = &self.detail {
-            controls.extend([Action::Back, Action::Copy]);
-            if matches!(detail, Detail::Review(_)) {
+            controls.push(Action::Back);
+            if !matches!(detail, Detail::Input(..)) {
+                controls.push(Action::Copy);
+            }
+            if !matches!(detail, Detail::Report { .. }) {
                 controls.push(Action::Apply)
             }
         } else {
@@ -684,8 +1094,13 @@ impl App {
                 }
                 controls.push(Action::PasteApps);
             }
+            if self.page == Page::Overview && self.query.is_empty() {
+                controls.push(Action::RotateLogo);
+            }
             controls.push(Action::Refresh);
-            if self.page == Page::Settings && self.query.is_empty() {
+            if self.page == Page::TimeMachine && self.query.is_empty() {
+                controls.extend(self.time_controls());
+            } else if self.page == Page::Settings && self.query.is_empty() {
                 controls.extend(self.settings_actions().into_iter().map(Action::Set));
             } else if self.page == Page::Overview && self.query.is_empty() {
                 controls.push(Action::Copy);
@@ -693,7 +1108,12 @@ impl App {
                 if self.query.is_empty() && self.filters().len() > 2 {
                     controls.extend(self.filters().into_iter().map(Action::Filter))
                 }
-                controls.extend(self.visible().filter(|i| !i.installed).map(item_action));
+                controls.extend(
+                    self.visible()
+                        .filter(|i| !i.installed || crate::catalog::removal::plan(i).is_ok())
+                        .map(item_action),
+                );
+                controls.extend(self.visible_local().map(Action::Local));
                 controls.extend(self.visible_tools().map(|(index, _)| Action::Open(index)));
             }
             if !self.queue.is_empty() {
@@ -737,7 +1157,12 @@ impl App {
         }
         if matches!(
             next,
-            Action::Toggle(_) | Action::Inspect(_) | Action::Open(_)
+            Action::Toggle(_)
+                | Action::Run(_)
+                | Action::Inspect(_)
+                | Action::Open(_)
+                | Action::Remove(_)
+                | Action::Local(_)
         ) {
             let mut height = 0.;
             let mut group = "";
@@ -745,7 +1170,8 @@ impl App {
             let panels = self
                 .visible_tools()
                 .map(|(n, t)| (t.group, Action::Open(n)));
-            for (name, action) in rows.chain(panels) {
+            let local = self.visible_local().map(|e| (e.group, Action::Local(e)));
+            for (name, action) in rows.chain(local).chain(panels) {
                 if group != name {
                     height += 40.;
                     group = name
@@ -768,14 +1194,20 @@ impl App {
 }
 
 fn item_action(item: &Item) -> Action {
+    if item.installed {
+        return Action::Remove(item.id);
+    }
     match item.page {
         Page::Apps | Page::Updates => Action::Toggle(item.id),
+        _ if item.switch_state().is_some() || item.step.mode == Mode::Inspect => {
+            Action::Run(item.id)
+        }
         _ => Action::Inspect(item.id),
     }
 }
 
 fn top() -> Task<Message> {
-    operation::snap_to("content", RelativeOffset::START)
+    iced::advanced::widget::operate(smooth::ScrollToTop(iced::widget::Id::new("content")))
 }
 
 #[cfg(test)]
@@ -785,13 +1217,76 @@ mod tests {
 
     fn app() -> App {
         let (mut app, _) = App::new();
+        #[cfg(windows)]
+        {
+            app.preview = false;
+        }
         let system = System {
             manager: Some(Manager::Pacman),
             ..System::default()
         };
         let items = catalog(&system);
-        let _ = app.update(Message::Loaded(Box::new((system, items, vec![]))));
+        let _ = app.update(Message::Loaded(Box::new(Snapshot::new(
+            system,
+            items,
+            vec![],
+        ))));
         app
+    }
+
+    #[test]
+    fn rotation_only_ticks_on_the_visible_focused_overview() {
+        let mut app = app();
+        app.system.distro = "Arch Linux".into();
+        app.prefs.rotate_logo = Some(true);
+        assert!(app.animating_logo());
+        let _ = app.update(Message::Spin);
+        assert_eq!(app.logo_frame, 1);
+        let _ = app.update(Message::WindowFocus(false));
+        let _ = app.update(Message::Spin);
+        assert_eq!(app.logo_frame, 1);
+        let _ = app.update(Message::WindowFocus(true));
+        app.query = "disk".into();
+        assert!(!app.animating_logo());
+        app.query.clear();
+        app.page = Page::Settings;
+        assert!(!app.animating_logo());
+        app.page = Page::Overview;
+        app.prefs.rotate_logo = None;
+        app.desktop_motion = false;
+        assert!(!app.animating_logo());
+        app.desktop_motion = true;
+        assert!(app.animating_logo());
+    }
+
+    #[test]
+    fn local_search_shows_a_review_before_running_a_custom_command() {
+        let mut app = app();
+        let _ = app.update(Message::Query("custom-command".into()));
+        let entry = app.visible_local().next().unwrap();
+        let _ = app.activate(Action::Local(entry));
+        assert!(matches!(app.detail, Some(Detail::Input(..))));
+        let _ = app.update(Message::Input("/bin/echo test".into()));
+        let _ = app.activate(Action::Apply);
+        assert!(matches!(app.detail, Some(Detail::Confirm(..))));
+        assert!(app.busy.is_none());
+        let _ = app.activate(Action::Back);
+        assert!(app.detail.is_none());
+    }
+
+    #[test]
+    fn removal_review_is_separate_from_install_selection() {
+        let mut app = app();
+        let firefox = app.items.iter_mut().find(|i| i.id == "firefox").unwrap();
+        firefox.installed = true;
+        let action = item_action(firefox);
+        let _ = app.activate(action);
+        let Some(Detail::Review(review)) = app.detail else {
+            panic!("expected a removal review")
+        };
+        assert!(review.removal && review.warning.contains("High risk"));
+        assert!(app.queue.is_empty());
+        assert!(review.steps[0].line().starts_with("sudo pacman -R"));
     }
 
     #[test]
@@ -808,7 +1303,7 @@ mod tests {
         };
         assert_eq!(
             preview(&review.steps),
-            "sudo pacman -Syu\nsudo pacman -S --needed firefox"
+            "sudo -v\nsudo -n pacman -Syu\nsudo -n pacman -S --needed firefox"
         );
         let _ = app.activate(Action::Back);
         assert_eq!(app.queue, ["firefox", "upgrade"]);
@@ -851,7 +1346,7 @@ mod tests {
         let mut app = app();
         let _ = app.activate(Action::Toggle("firefox"));
         app.system.packages = Some(["firefox".to_string()].into());
-        let _ = app.update(Message::Loaded(Box::new((
+        let _ = app.update(Message::Loaded(Box::new(Snapshot::new(
             app.system.clone(),
             catalog(&app.system),
             vec![],

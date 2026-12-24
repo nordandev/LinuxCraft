@@ -37,7 +37,14 @@ function sign(file) {
   // Git for Windows uses MSYS paths. Give GnuPG a relative filename on both platforms.
   const cwd = dirname(file);
   const name = "./" + basename(file);
-  const signature = run(["--local-user", id, "--armor", "--output", "-", "--detach-sign", name], { cwd });
+  const input = process.env.LINUXCRAFT_SIGN_STDIN === "1" ? readFileSync(0) : undefined;
+  const options = input ? ["--pinentry-mode", "loopback", "--passphrase-fd", "0"] : [];
+  let signature;
+  try {
+    signature = run([...options, "--local-user", id, "--armor", "--output", "-", "--detach-sign", name], { cwd, input });
+  } finally {
+    input?.fill(0);
+  }
   run(["--assert-signer", id, "--verify", "-", name], { cwd, input: signature });
   writeFileSync(output, signature, { flag: "wx" });
   console.log(`Verified and saved ${output}`);

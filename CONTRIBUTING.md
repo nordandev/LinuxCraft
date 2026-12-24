@@ -19,7 +19,7 @@ Use the [feature request form](https://github.com/nordandev/LinuxCraft/issues/ne
 
 ## Build and test a change
 
-Use stable Rust with Cargo, a C linker and the development files for ALSA on Linux. Run the following in the repository root.
+Use stable Rust with Cargo, a C linker and Linux display libraries for X11 or Wayland. Run the following in the repository root.
 
 ```sh
 cargo test --locked
@@ -28,7 +28,9 @@ cargo build --release --locked
 ./target/release/linuxcraft --gui
 ```
 
-The Plasma integration test is opt-in. It writes preferences and requires an isolated home directory and session bus. See the [release checklist](docs/RELEASE-CHECKLIST.md) for the test command.
+GitHub Actions runs release tests for the terminal and desktop builds, Clippy, an X11 startup check, Plasma tests in an Arch Linux container and Windows preview tests. The Linux job uploads an unsigned AppImage for review.
+
+The Plasma integration tests are opt-in outside CI. They write preferences and require an isolated home directory and session bus. See the [release checklist](docs/RELEASE-CHECKLIST.md) for the test command.
 
 Keep package IDs stable across distributions. For new desktop settings, check that the tool exists, show the current value and verify the saved value after a change. Include tests for missing tools or unavailable packages. Test package changes in a disposable system.
 

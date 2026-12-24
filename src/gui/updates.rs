@@ -55,6 +55,7 @@ struct Release {
     version: String,
     arch: String,
     sha256: String,
+    appimage_sha256: Option<String>,
 }
 impl Release {
     fn newer(&self, current: &str) -> io::Result<bool> {
@@ -194,31 +195,77 @@ fn check_release(install: bool) -> io::Result<Status> {
     if !install {
         return Ok(Status::Available(release.version));
     }
-    signed(dir, "linuxcraft", 128 << 20)?;
-    let bytes = fs::read(dir.join("linuxcraft"))?;
+    let image = appimage()?;
+    let (name, digest) = if image.is_some() {
+        (
+            format!("LinuxCraft-{}-linux-x86_64.AppImage", release.version),
+            release
+                .appimage_sha256
+                .ok_or_else(|| io::Error::other("This release has no AppImage."))?,
+        )
+    } else {
+        ("linuxcraft".to_owned(), release.sha256)
+    };
+    signed(dir, &name, 128 << 20)?;
+    let bytes = fs::read(dir.join(&name))?;
     if !bytes.starts_with(b"\x7fELF")
-        || !format!("{:x}", Sha256::digest(&bytes)).eq_ignore_ascii_case(&release.sha256)
+        || (image.is_some() && bytes.get(8..11) != Some(b"AI\x02"))
+        || !format!("{:x}", Sha256::digest(&bytes)).eq_ignore_ascii_case(&digest)
     {
         return Err(io::Error::other(
             "The download does not match the signed release.",
         ));
     }
-    replace(&bytes, &fs::read(dir.join("linuxcraft.asc"))?)?;
+    replace(&bytes, &fs::read(dir.join(format!("{name}.asc")))?, image)?;
     Ok(Status::Installed(release.version))
 }
 
+fn appimage() -> io::Result<Option<std::path::PathBuf>> {
+    let Some(dir) = std::env::var_os("APPDIR") else {
+        return Ok(None);
+    };
+    if Path::new(&dir).join("AppRun").canonicalize().ok() != Some(std::env::current_exe()?) {
+        return Ok(None);
+    }
+    let path = std::env::var_os("APPIMAGE")
+        .map(std::path::PathBuf::from)
+        .ok_or_else(|| io::Error::other("Cannot locate the running AppImage."))?;
+    let mut magic = [0; 11];
+    if !path.is_absolute()
+        || !fs::symlink_metadata(&path)?.is_file()
+        || path.canonicalize()? != path
+        || fs::File::open(&path)?.read_exact(&mut magic).is_err()
+        || !magic.starts_with(b"\x7fELF")
+        || &magic[8..] != b"AI\x02"
+    {
+        return Err(io::Error::other("Invalid AppImage path."));
+    }
+    Ok(Some(path))
+}
+
+pub(super) fn launcher() -> io::Result<std::path::PathBuf> {
+    appimage()?.map_or_else(std::env::current_exe, Ok)
+}
+
 #[cfg(target_os = "linux")]
-fn replace(bytes: &[u8], signature: &[u8]) -> io::Result<()> {
+fn replace(bytes: &[u8], signature: &[u8], image: Option<std::path::PathBuf>) -> io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
-    let exe = std::env::current_exe()?;
+    let exe = launcher()?;
+    if image.is_some() && image.as_ref() != Some(&exe) {
+        return Err(io::Error::other("The AppImage path changed."));
+    }
     let parent = exe
         .parent()
         .ok_or_else(|| io::Error::other("Cannot locate the installation folder."))?;
     let home = std::env::var_os("HOME")
         .ok_or_else(|| io::Error::other("Cannot locate your home folder."))?;
     let file = fs::symlink_metadata(&exe)?;
-    let running = fs::metadata("/proc/self/exe")?;
+    let running = fs::metadata(if image.is_some() {
+        exe.as_path()
+    } else {
+        Path::new("/proc/self/exe")
+    })?;
     if !exe.starts_with(fs::canonicalize(home)?)
         || !file.is_file()
         || file.uid() == 0
@@ -247,7 +294,7 @@ fn replace(bytes: &[u8], signature: &[u8]) -> io::Result<()> {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn replace(_: &[u8], _: &[u8]) -> io::Result<()> {
+fn replace(_: &[u8], _: &[u8], _: Option<std::path::PathBuf>) -> io::Result<()> {
     Err(io::Error::other("Requires Linux."))
 }
 
@@ -260,6 +307,7 @@ mod tests {
             version: "1.3.0".into(),
             arch: std::env::consts::ARCH.into(),
             sha256: "af".repeat(32),
+            appimage_sha256: None,
         };
         assert!(r.newer("1.2.9").unwrap());
         for v in ["1.0.0", "1.2.9", "2.0.0-beta.3", "1.2.9+build"] {

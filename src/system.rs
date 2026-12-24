@@ -148,6 +148,14 @@ pub fn usage(pair: Option<(u64, u64)>) -> String {
 #[derive(Default, Debug, Clone)]
 pub struct System {
     pub distro: String,
+    #[cfg(feature = "gui")]
+    pub distro_id: String,
+    #[cfg(feature = "gui")]
+    pub model: String,
+    #[cfg(feature = "gui")]
+    pub user: String,
+    #[cfg(feature = "gui")]
+    pub shell: String,
     pub hostname: String,
     pub kernel: String,
     pub desktop: String,
@@ -176,6 +184,19 @@ impl System {
             .unwrap_or_else(|| env::consts::ARCH.into());
         let distro = field(&release, "PRETTY_NAME");
         Self {
+            #[cfg(feature = "gui")]
+            distro_id: field(&release, "ID"),
+            #[cfg(feature = "gui")]
+            model: file("/sys/class/dmi/id/product_name"),
+            #[cfg(feature = "gui")]
+            user: env::var("USER")
+                .or_else(|_| env::var("LOGNAME"))
+                .unwrap_or_default(),
+            #[cfg(feature = "gui")]
+            shell: env::var("SHELL")
+                .ok()
+                .and_then(|path| Path::new(&path).file_name()?.to_str().map(str::to_owned))
+                .unwrap_or_default(),
             distro: if distro.is_empty() {
                 "Linux".into()
             } else {
@@ -233,6 +254,21 @@ impl System {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "gui")]
+    #[test]
+    fn shared_report_keeps_overview_identity_private() {
+        let system = System {
+            hostname: "private-host".into(),
+            user: "private-user".into(),
+            model: "private-model".into(),
+            ..System::default()
+        };
+        let report = system.report_for_sharing();
+        assert!(report.contains("[hostname hidden]"));
+        assert!(!report.contains("private-"));
+    }
+
     #[test]
     fn distribution_and_derivatives() {
         for (os, manager) in [

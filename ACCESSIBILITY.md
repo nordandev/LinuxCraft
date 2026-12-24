@@ -15,9 +15,11 @@ Our goal is for people to find an app, inspect a setting and review a command us
 | Leave a review or clear a search | Esc |
 | Close LinuxCraft | Ctrl+Q |
 
+Tab and Shift+Tab move between Cancel and the confirmation button in a Time Machine dialog. Cancel receives focus first. Esc closes the dialog. High-risk actions have a red dot and a written warning.
+
 The focused control has an outline. Search highlights the whole field. Opening the review screen leaves the commands pending. Package changes open in a separate terminal, where pressing Enter at the initial LinuxCraft confirmation prompt cancels the plan.
 
-Under Settings, choose System, Dark or Light. The sun or moon at the bottom of the sidebar switches between the two fixed themes. The app remembers your choice. Turn on Page tips for hints or open Getting started to review keyboard shortcuts.
+Under Settings, choose System, Dark or Light. The sun or moon at the bottom of the sidebar switches between the two fixed themes. The app remembers your choice. Desktop switches and sidebar selection follow the desktop animation preference. The accent picker requires a pointer. Turn on Page tips for hints or open Getting started to review keyboard shortcuts.
 
 ## Environments and limitations
 

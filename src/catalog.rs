@@ -3,7 +3,18 @@ use crate::system::{Manager, System, available};
 use std::process::Command;
 
 mod apps;
+mod desktop;
 mod extras;
+mod hyprvalues;
+mod maintenance;
+mod operations;
+mod performance;
+mod protection;
+mod recovery;
+pub(crate) mod removal;
+mod repositories;
+mod storage;
+mod telemetry;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
@@ -13,6 +24,8 @@ pub enum Page {
     Updates,
     Storage,
     Diagnostics,
+    #[cfg(feature = "gui")]
+    TimeMachine,
     #[cfg(feature = "gui")]
     Settings,
 }
@@ -35,6 +48,8 @@ impl Page {
             Self::Updates => "Updates",
             Self::Storage => "Storage",
             Self::Diagnostics => "Diagnostics",
+            #[cfg(feature = "gui")]
+            Self::TimeMachine => "Time Machine",
             #[cfg(feature = "gui")]
             Self::Settings => "Settings",
         }
@@ -96,6 +111,17 @@ impl Step {
         }
         std::iter::once(self.program)
             .chain(self.args.iter().copied())
+            .map(|arg| {
+                if !arg.is_empty()
+                    && arg
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"@%_+=:,./-".contains(&c))
+                {
+                    arg.to_owned()
+                } else {
+                    format!("'{}'", arg.replace('\'', "'\\''"))
+                }
+            })
             .collect::<Vec<_>>()
             .join(" ")
     }
@@ -134,6 +160,9 @@ impl Step {
                 read_bool("xfconf-query", &["-c", channel, "-p", key]),
                 *value,
             ),
+            ["eval" | "keyword", key, value] if !matches!(*value, "true" | "false") => {
+                return hyprvalues::verify(key, value);
+            }
             ["eval" | "keyword", key, value] => (read_bool("hyprctl", &["getoption", key]), *value),
             ["set", schema, key, value] => (read_bool("gsettings", &["get", schema, key]), *value),
             _ => return Err("Unknown desktop setting.".into()),
@@ -160,6 +189,124 @@ pub struct Item {
 }
 
 impl Item {
+    #[cfg(feature = "gui")]
+    pub fn live_switch(&self) -> Option<bool> {
+        let current = self.switch_state()?;
+        if cfg!(windows) {
+            return Some(current);
+        }
+        match (self.step.program, self.step.args.as_slice()) {
+            ("kwriteconfig6", ["--file", file, "--group", group, "--key", key, ..]) => {
+                let fallback = extras::PLASMA
+                    .iter()
+                    .find(|setting| {
+                        setting.0 == self.id
+                            && setting.3 == *file
+                            && setting.4 == *group
+                            && setting.5 == *key
+                    })?
+                    .6;
+                read_bool(
+                    "kreadconfig6",
+                    &[
+                        "--file",
+                        file,
+                        "--group",
+                        group,
+                        "--key",
+                        key,
+                        "--default",
+                        fallback,
+                    ],
+                )
+            }
+            ("xfconf-query", ["-c", channel, "-p", key, "-s", _]) => {
+                read_bool("xfconf-query", &["-c", channel, "-p", key])
+            }
+            ("hyprctl", ["eval" | "keyword", key, _]) => read_bool("hyprctl", &["getoption", key]),
+            ("gsettings", ["set", schema, key, _]) => read_bool("gsettings", &["get", schema, key]),
+            _ => None,
+        }
+    }
+
+    #[cfg(feature = "gui")]
+    pub fn switch_state(&self) -> Option<bool> {
+        if self.page != Page::Tweaks || self.step.mode != Mode::Tweak {
+            return None;
+        }
+        // A boolean tweak writes the inverse of the value read from the desktop.
+        self.step
+            .args
+            .last()?
+            .parse::<bool>()
+            .ok()
+            .map(|next| !next)
+    }
+
+    #[cfg(feature = "gui")]
+    pub fn set_switch_state(&mut self, on: bool) {
+        if self.switch_state().is_some()
+            && let Some(next) = self.step.args.last_mut()
+        {
+            *next = if on { "false" } else { "true" };
+            self.detail = if on {
+                "On  /  Turn off"
+            } else {
+                "Off  /  Turn on"
+            }
+            .into();
+        }
+    }
+
+    pub fn high_risk(&self) -> bool {
+        self.step.mode == Mode::Interactive
+            && self.page != Page::Apps
+            && ((matches!(
+                self.step.program,
+                "sudo" | "sudoedit" | "pkexec" | "boot-repair-pkexec"
+            ) && !self.detail.contains("Low risk.")
+                && !self.detail.contains("Medium risk."))
+                || self.id.starts_with("reset-")
+                || self.id.starts_with("erase-")
+                || self.id.starts_with("clear-")
+                || matches!(
+                    self.id,
+                    "reboot-firmware"
+                        | "opensnitch-rules"
+                        | "duplicate-cleaner"
+                        | "ssh-key"
+                        | "user-unit"
+                        | "restart-pipewire"
+                        | "mutter-scaling"
+                        | "mutter-vrr"
+                        | "auto-cleanup-gnome"
+                        | "auto-trash-kde"
+                        | "hypr-nwg-shell"
+                        | "hypr-edit"
+                        | "hyprmod"
+                        | "clamav-home"
+                        | "mint-sources"
+                        | "recent-files-kde"
+                        | "dconf-editor"
+                        | "release-upgrade"
+                        | "ostree-upgrade"
+                        | "flatpak-unused"
+                        | "reload-hyprland"
+                )
+                || self.detail.contains("High risk"))
+    }
+
+    pub fn risk_detail(&self) -> String {
+        if self.high_risk() && !self.detail.starts_with("High risk") {
+            format!(
+                "High risk. {}",
+                self.detail.trim_start_matches("Medium risk. ")
+            )
+        } else {
+            self.detail.clone()
+        }
+    }
+
     pub fn matches(&self, query: &str) -> bool {
         let search = format!(
             "{} {} {} {} {} {}",
@@ -278,15 +425,20 @@ fn tweaks(system: &System, items: &mut Vec<Item>) {
         });
     };
     if desktop.contains("kde") || desktop.contains("plasma") {
-        if available("kwriteconfig6") && available("kreadconfig6") {
+        if cfg!(windows) || (available("kwriteconfig6") && available("kreadconfig6")) {
             for &(id, title, group, file, section, key, fallback) in extras::PLASMA {
-                if file == "dolphinrc" && !available("dolphin") {
+                if file == "dolphinrc" && !cfg!(windows) && !available("dolphin") {
                     continue;
                 }
                 let mut args = vec!["--file", file, "--group", section, "--key", key];
                 let mut read = args.clone();
                 read.extend(["--default", fallback]);
-                if let Some(on) = read_bool("kreadconfig6", &read) {
+                let current = if cfg!(windows) {
+                    fallback.parse().ok()
+                } else {
+                    read_bool("kreadconfig6", &read)
+                };
+                if let Some(on) = current {
                     args.extend(["--type", "bool", "--notify"]);
                     add(id, title, group, "kwriteconfig6", args, on);
                 }
@@ -383,6 +535,7 @@ fn tweaks(system: &System, items: &mut Vec<Item>) {
                 );
             }
         }
+        hyprvalues::add(items, method);
     } else if desktop.contains("gnome") {
         for (id, title, schema, key) in [
             (
@@ -439,7 +592,7 @@ fn tweaks(system: &System, items: &mut Vec<Item>) {
     }
 }
 
-pub fn catalog(system: &System) -> Vec<Item> {
+fn base_catalog(system: &System, available: impl Fn(&str) -> bool) -> Vec<Item> {
     let mut items = Vec::new();
     if let Some(manager) = system.manager {
         applications(system, &mut items, manager);
@@ -676,16 +829,46 @@ pub fn catalog(system: &System) -> Vec<Item> {
             add(page, group, id, title, detail, Inspect, program, args);
         }
     }
+    items
+}
+
+#[cfg(all(windows, feature = "gui"))]
+pub(crate) fn preview_catalog(system: &System) -> Vec<Item> {
+    let mut items = base_catalog(system, |_| true);
+    items.sort_by_key(|item| item.group);
+    items
+}
+
+pub fn catalog(system: &System) -> Vec<Item> {
+    let mut items = base_catalog(system, available);
     if available("flatpak") {
         apps::flatpaks(&mut items);
     }
     extras::checks(&mut items, system);
+    desktop::add(&mut items, system);
+    maintenance::add(&mut items, system);
+    operations::add(&mut items);
+    performance::add(&mut items, system);
+    protection::add(&mut items, system);
+    recovery::add(&mut items, system);
+    repositories::add(&mut items, system);
+    storage::add(&mut items, system);
+    telemetry::add(&mut items, system);
     items.sort_by_key(|item| item.group);
     items
 }
 
 // Only catalog IDs can become arguments. Each package source gets its own transaction.
 pub fn plan(items: &[Item], ids: &[&str]) -> Result<Vec<Step>, String> {
+    if ids.contains(&"mutter-vrr") && ids.contains(&"mutter-scaling") {
+        return Err("Change one experimental display setting at a time.".into());
+    }
+    if ids.len() > 1 && ids.contains(&"reboot-firmware") {
+        return Err("Review the firmware restart separately.".into());
+    }
+    if ids.len() > 1 && ids.contains(&"split-lock") {
+        return Err("Review the split-lock change separately.".into());
+    }
     for (a, b) in [
         ("tlp", "power-profiles-daemon"),
         ("ufw", "firewalld"),
@@ -708,12 +891,18 @@ pub fn plan(items: &[Item], ids: &[&str]) -> Result<Vec<Step>, String> {
         if ids[..index].contains(id) {
             continue;
         }
-        let item = items
-            .iter()
-            .find(|i| i.id == *id)
+        let mut candidates = items.iter().filter(|i| i.id == *id);
+        let item = candidates
+            .next()
             .ok_or_else(|| format!("Unknown or unavailable task \"{id}\". Run linuxcraft list."))?;
+        if candidates.next().is_some() {
+            return Err(format!("Ambiguous task ID {id}. Refresh the catalog."));
+        }
         if item.page != Page::Apps {
-            if item.id == "refresh-apt" {
+            if matches!(
+                item.id,
+                "refresh-apt" | "snapper-snapshot" | "timeshift-snapshot"
+            ) {
                 steps.insert(0, item.step.clone());
             } else {
                 steps.push(item.step.clone());
@@ -736,6 +925,28 @@ pub fn plan(items: &[Item], ids: &[&str]) -> Result<Vec<Step>, String> {
     if steps.is_empty() {
         return Err("Select at least one task or an app that is not installed.".into());
     }
+    // Put authentication in the reviewed plan so the preview matches execution.
+    if steps
+        .iter()
+        .filter(|s| matches!(s.program, "sudo" | "sudoedit"))
+        .count()
+        > 1
+    {
+        for step in steps
+            .iter_mut()
+            .filter(|s| matches!(s.program, "sudo" | "sudoedit"))
+        {
+            step.args.insert(0, "-n");
+        }
+        steps.insert(
+            0,
+            Step {
+                mode: Mode::Interactive,
+                program: "sudo",
+                args: vec!["-v"],
+            },
+        );
+    }
     Ok(steps)
 }
 
@@ -746,6 +957,66 @@ pub fn preview(steps: &[Step]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn command_preview_quotes_arguments_individually() {
+        let step = Step {
+            mode: Mode::Inspect,
+            program: "example",
+            args: vec!["", "two words", "a'b", "*"],
+        };
+        assert_eq!(step.line(), r"example '' 'two words' 'a'\''b' '*'");
+    }
+
+    #[test]
+    fn multi_step_admin_plan_authenticates_once_and_includes_editors() {
+        let mut items = apps(Manager::Pacman);
+        items.push(Item {
+            id: "edit",
+            title: "Edit",
+            group: "Tests",
+            detail: String::new(),
+            page: Page::Updates,
+            installed: false,
+            step: Step {
+                mode: Mode::Interactive,
+                program: "sudoedit",
+                args: vec!["/etc/example"],
+            },
+        });
+        let steps = plan(&items, &["edit", "firefox"]).unwrap();
+        assert_eq!(
+            preview(&steps),
+            "sudo -v\nsudoedit -n /etc/example\nsudo -n pacman -S --needed firefox"
+        );
+        assert_eq!(
+            preview(&plan(&items, &["edit"]).unwrap()),
+            "sudoedit /etc/example"
+        );
+    }
+
+    #[test]
+    fn firmware_restart_must_be_reviewed_alone() {
+        assert!(
+            plan(&[], &["reboot-firmware", "upgrade"])
+                .unwrap_err()
+                .contains("separately")
+        );
+    }
+
+    #[test]
+    fn every_available_task_has_one_id() {
+        for manager in [Manager::Pacman, Manager::Apt, Manager::Dnf] {
+            let items = catalog(&System {
+                manager: Some(manager),
+                ..System::default()
+            });
+            let mut ids = std::collections::HashSet::new();
+            for item in &items {
+                assert!(ids.insert(item.id), "duplicate ID {}", item.id);
+            }
+        }
+    }
 
     #[cfg(target_os = "linux")]
     #[test]
@@ -839,6 +1110,60 @@ mod tests {
                 assert!(ids.insert(entry.id), "{}", entry.id);
                 assert!(!entry.detail.starts_with('-') && !entry.detail.contains(' '));
             }
+        }
+    }
+
+    #[test]
+    fn dnf_uses_available_aliases_and_rejects_missing_packages() {
+        let system = System {
+            repository: Some(["ardour9".into(), "elisa-player".into()].into()),
+            ..System::default()
+        };
+        let mut items = Vec::new();
+        applications(&system, &mut items, Manager::Dnf);
+        assert_eq!(
+            preview(&plan(&items, &["ardour", "elisa"]).unwrap()),
+            "sudo dnf install ardour9 elisa-player"
+        );
+        assert!(plan(&items, &["ardour", "firefox"]).is_err());
+    }
+
+    #[test]
+    fn empty_checks_preserve_unexpected_failures() {
+        for (program, args, output) in [
+            ("pacman", vec!["-Qdt"], ""),
+            ("pacman", vec!["-Qu"], ""),
+            ("pacman", vec!["-Qqm"], ""),
+            ("pacman", vec!["-Qqen"], ""),
+            ("systemd-detect-virt", vec![], "none"),
+            ("coredumpctl", vec!["list", "-b"], "No coredumps found."),
+        ] {
+            let step = Step {
+                mode: Mode::Inspect,
+                program,
+                args,
+            };
+            assert!(step.empty_result(Some(1), output).is_some(), "{step:?}");
+            assert_eq!(step.empty_result(Some(1), "Permission denied"), None);
+            assert_eq!(step.empty_result(Some(2), output), None);
+            assert_eq!(step.empty_result(None, output), None);
+        }
+    }
+
+    #[test]
+    fn checks_installed_services_without_blocking_unrelated_apps() {
+        for manager in [Manager::Pacman, Manager::Apt, Manager::Dnf] {
+            let system = System {
+                packages: Some(["tlp".into(), "firewalld".into()].into()),
+                ..System::default()
+            };
+            let mut items = Vec::new();
+            applications(&system, &mut items, manager);
+            for id in ["power-profiles-daemon", "ufw"] {
+                let error = plan(&items, &[id]).unwrap_err();
+                assert!(error.contains("Choose only one"), "{manager:?} {error}");
+            }
+            assert!(plan(&items, &["git"]).is_ok());
         }
     }
 

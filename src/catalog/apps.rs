@@ -20,6 +20,7 @@ pub(super) const PACKAGES: &[(Name, Name, Name, Name, Name)] = &[
     ("Web", "thunderbird", "Thunderbird", "thunderbird", "thunderbird"),
     ("Web", "torbrowser-launcher", "Tor Browser Launcher", "torbrowser-launcher", "torbrowser-launcher"),
     ("Web", "transmission-gtk", "Transmission", "transmission-gtk", "transmission-gtk"),
+    ("Web", "webapp-manager", "Web App Manager", "", ""),
     ("Web", "yt-dlp", "yt-dlp", "yt-dlp", "yt-dlp"),
     ("Media", "ardour", "Ardour", "ardour", "ardour"),
     ("Media", "audacious", "Audacious", "audacious", "audacious"),
@@ -117,6 +118,7 @@ pub(super) const PACKAGES: &[(Name, Name, Name, Name, Name)] = &[
     ("Utilities", "htop", "htop", "htop", "htop"),
     ("Utilities", "inxi", "inxi", "inxi", "inxi"),
     ("Utilities", "jq", "jq", "jq", "jq"),
+    ("Utilities", "kleopatra", "Kleopatra", "kleopatra", "kleopatra"),
     ("Utilities", "lsof", "lsof", "lsof", "lsof"),
     ("Utilities", "ddcutil", "Monitor controls", "ddcutil", "ddcutil"),
     ("Utilities", "ncdu", "ncdu", "ncdu", "ncdu"),
@@ -212,6 +214,7 @@ pub(super) const PACKAGES: &[(Name, Name, Name, Name, Name)] = &[
     ("Desktop", "kmenuedit", "KDE menu editor", "kmenuedit", "kmenuedit"),
     ("Desktop", "plasma-desktop", "KDE Plasma desktop", "kde-plasma-desktop", "plasma-desktop"),
     ("Desktop", "lxqt-session", "LXQt Session", "lxqt-session", "lxqt-session"),
+    ("Desktop", "lightdm-gtk-greeter-settings", "LightDM GTK settings", "lightdm-gtk-greeter-settings", "lightdm-gtk-greeter-settings"),
     ("Desktop", "mako", "Mako", "mako-notifier", "mako"),
     ("Desktop", "mate-control-center", "MATE Control Center", "mate-control-center", "mate-control-center"),
     ("Desktop", "openbox", "Openbox", "openbox", "openbox"),
@@ -224,6 +227,7 @@ pub(super) const PACKAGES: &[(Name, Name, Name, Name, Name)] = &[
     ("Desktop", "plasma-workspace", "Plasma workspace", "plasma-workspace", "plasma-workspace"),
     ("Desktop", "rofi", "Rofi", "rofi", "rofi"),
     ("Desktop", "sddm", "SDDM login manager", "sddm", "sddm"),
+    ("Desktop", "sddm-kcm", "SDDM settings", "kde-config-sddm", "sddm-kcm"),
     ("Desktop", "sway", "Sway", "sway", "sway"),
     ("Desktop", "thunar", "Thunar", "thunar", "Thunar"),
     ("Desktop", "waybar", "Waybar", "waybar", "waybar"),
@@ -266,6 +270,8 @@ pub(super) const PACKAGES: &[(Name, Name, Name, Name, Name)] = &[
     ("Storage", "exfatprogs", "exFAT tools", "exfatprogs", "exfatprogs"),
     ("Storage", "filelight", "Filelight", "filelight", "filelight"),
     ("Storage", "gparted", "GParted", "gparted", "gparted"),
+    ("Storage", "impression", "Impression", "impression", ""),
+    ("Storage", "isoimagewriter", "ISO Image Writer", "isoimagewriter", "isoimagewriter"),
     ("Storage", "partitionmanager", "KDE Partition Manager", "partitionmanager", "partitionmanager"),
     ("Storage", "ntfs-3g", "NTFS tools", "ntfs-3g", "ntfs-3g"),
     ("Storage", "nvme-cli", "NVMe tools", "nvme-cli", "nvme-cli"),
@@ -281,6 +287,7 @@ pub(super) const PACKAGES: &[(Name, Name, Name, Name, Name)] = &[
     ("Network", "networkmanager", "NetworkManager", "network-manager", "NetworkManager"),
     ("Network", "networkmanager-openvpn", "NetworkManager OpenVPN", "network-manager-openvpn", "NetworkManager-openvpn"),
     ("Network", "openssh", "OpenSSH client", "openssh-client", "openssh-clients"),
+    ("Network", "opensnitch", "OpenSnitch", "opensnitch", ""),
     ("Network", "openvpn", "OpenVPN", "openvpn", "openvpn"),
     ("Network", "remmina", "Remmina", "remmina", "remmina"),
     ("Network", "samba", "Samba", "samba", "samba"),
@@ -290,6 +297,7 @@ pub(super) const PACKAGES: &[(Name, Name, Name, Name, Name)] = &[
     ("Hardware", "vulkan-radeon", "AMD Vulkan driver", "mesa-vulkan-drivers", "mesa-vulkan-drivers"),
     ("Hardware", "cpupower", "CPU frequency tools", "linux-cpupower", "kernel-tools"),
     ("Hardware", "cups", "CUPS printing", "cups", "cups"),
+    ("Hardware", "fprintd", "Fingerprint authentication", "libpam-fprintd", "fprintd-pam"),
     ("Hardware", "fwupd", "Firmware updater", "fwupd", "fwupd"),
     ("Hardware", "lm_sensors", "Hardware sensors", "lm-sensors", "lm_sensors"),
     ("Hardware", "hplip", "HP printer support", "hplip", "hplip"),
@@ -301,6 +309,7 @@ pub(super) const PACKAGES: &[(Name, Name, Name, Name, Name)] = &[
     ("Hardware", "power-profiles-daemon", "Power Profiles Daemon", "power-profiles-daemon", "power-profiles-daemon"),
     ("Hardware", "powertop", "PowerTOP", "powertop", "powertop"),
     ("Hardware", "system-config-printer", "Printer settings", "system-config-printer", "system-config-printer"),
+    ("Hardware", "rog-control-center", "ROG Control Center", "", ""),
     ("Hardware", "tlp", "TLP", "tlp", "tlp"),
     ("Hardware", "libva-utils", "VA-API tools", "vainfo", "libva-utils"),
     ("Hardware", "vulkan-tools", "Vulkan tools", "vulkan-tools", "vulkan-tools"),
@@ -353,6 +362,13 @@ const FLATHUB: &[(Name, Name)] = &[
     ("org.freedesktop.Piper", "Piper"),
     ("org.gnome.Firmware", "GNOME Firmware"),
     ("com.github.wwmm.easyeffects", "Easy Effects"),
+    ("it.mijorus.gearlever", "Gear Lever"),
+    ("net.codelogistics.webapps", "Web Apps"),
+    ("io.gitlab.adhami3310.Impression", "Impression"),
+    ("io.github.realmazharhussain.GdmSettings", "GDM Settings"),
+    ("dev.lizardbyte.app.Sunshine", "Sunshine"),
+    ("org.cryptomator.Cryptomator", "Cryptomator"),
+    ("ai.jan.Jan", "Jan"),
 ];
 
 fn query(args: &[&str]) -> Option<String> {
@@ -433,6 +449,96 @@ mod tests {
     use super::*;
     use crate::catalog::{applications, plan, preview};
     use crate::system::{Manager, System};
+
+    #[test]
+    fn maps_specialized_apps_to_each_backend() {
+        let names = |manager| {
+            let mut items = Vec::new();
+            applications(&System::default(), &mut items, manager);
+            [
+                "webapp-manager",
+                "impression",
+                "isoimagewriter",
+                "sddm-kcm",
+                "lightdm-gtk-greeter-settings",
+                "rog-control-center",
+                "fprintd",
+                "opensnitch",
+                "kleopatra",
+            ]
+            .map(|id| {
+                items
+                    .iter()
+                    .find(|item| item.id == id)
+                    .map_or(String::new(), |item| item.detail.clone())
+            })
+        };
+        assert_eq!(
+            names(Manager::Pacman),
+            [
+                "webapp-manager",
+                "impression",
+                "isoimagewriter",
+                "sddm-kcm",
+                "lightdm-gtk-greeter-settings",
+                "rog-control-center",
+                "fprintd",
+                "opensnitch",
+                "kleopatra",
+            ]
+        );
+        assert_eq!(
+            names(Manager::Apt),
+            [
+                "",
+                "impression",
+                "isoimagewriter",
+                "kde-config-sddm",
+                "lightdm-gtk-greeter-settings",
+                "",
+                "libpam-fprintd",
+                "opensnitch",
+                "kleopatra",
+            ]
+        );
+        assert_eq!(
+            names(Manager::Dnf),
+            [
+                "",
+                "",
+                "isoimagewriter",
+                "sddm-kcm",
+                "lightdm-gtk-greeter-settings",
+                "",
+                "fprintd-pam",
+                "",
+                "kleopatra",
+            ]
+        );
+    }
+
+    #[test]
+    fn specialized_flatpaks_install_for_the_current_user() {
+        let mut items = Vec::new();
+        add_flatpaks(&mut items, "ai.jan.Jan\n");
+        for id in [
+            "it.mijorus.gearlever",
+            "net.codelogistics.webapps",
+            "io.gitlab.adhami3310.Impression",
+            "io.github.realmazharhussain.GdmSettings",
+            "dev.lizardbyte.app.Sunshine",
+            "org.cryptomator.Cryptomator",
+            "ai.jan.Jan",
+        ] {
+            let found: Vec<_> = items.iter().filter(|item| item.id == id).collect();
+            assert_eq!(found.len(), 1, "{id}");
+            assert_eq!(found[0].installed, id == "ai.jan.Jan");
+            assert_eq!(
+                found[0].step.line(),
+                format!("flatpak install --user flathub {id}")
+            );
+        }
+    }
 
     #[test]
     fn keeps_native_and_flatpak_installs_separate() {

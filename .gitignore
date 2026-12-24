@@ -1,5 +1,6 @@
 # Made by Nordan
 /target/
+/packaging/target/
 /dist/
 /.agents/
 /.claude/

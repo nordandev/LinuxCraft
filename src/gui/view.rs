@@ -1,14 +1,19 @@
 // Made by Nordan
 use super::settings::Choice;
+use super::smooth::smooth;
 use super::updates::Status;
 use super::{Action, App, Detail, Id, Message, Screen, item_action};
+mod accent;
+mod controls;
+mod guide;
+mod notice;
+mod overview;
+pub(super) use overview::SPIN_FRAMES;
 mod preferences;
+mod timeline;
 use crate::catalog::{Item, Mode, Page, preview};
 use crate::icons::Icon;
-use crate::system::{Manager, usage};
-use iced::widget::{
-    button, column, container, progress_bar, row, scrollable, space, stack, svg, text, text_input,
-};
+use iced::widget::{button, column, container, row, scrollable, space, stack, text, text_input};
 use iced::{Border, Center, Color, Fill, Font, Theme, color, font};
 
 #[derive(Clone, Copy)]
@@ -22,6 +27,7 @@ pub(super) struct Palette {
     sub: Color,
     muted: Color,
     accent: Color,
+    check: Color,
     warm: Color,
     edge: Color,
     highlight: Color,
@@ -31,7 +37,7 @@ pub(super) struct Palette {
 
 impl App {
     pub(super) fn palette(&self) -> Palette {
-        if self.light() {
+        let mut p = if self.light() {
             Palette {
                 base: color!(0xf2f1ef),
                 ink: color!(0x202126),
@@ -42,34 +48,42 @@ impl App {
                 sub: color!(0x474b53),
                 muted: color!(0x64666f),
                 accent: color!(0x934609),
+                check: color!(0xffb452),
                 warm: color!(0xffecd4),
                 edge: color!(0xe4b682),
                 highlight: color!(0x803902),
-                pressed: color!(0x703100),
+                pressed: color!(0xf29a39),
                 error: color!(0x9b2e2e),
             }
         } else {
             Palette {
-                base: color!(0x17181c),
+                base: color!(0x151414),
                 ink: color!(0xf4f3ef),
-                panel: color!(0x202126),
-                card: color!(0x26282e),
-                line: color!(0x393b42),
-                hover: color!(0x33363e),
+                panel: color!(0x1f1e1e),
+                card: color!(0x262525),
+                line: color!(0x3c3a3a),
+                hover: color!(0x343232),
                 sub: color!(0xb7bac4),
                 muted: color!(0xa2a6b0),
                 accent: color!(0xffb452),
+                check: color!(0xffb452),
                 warm: color!(0x423529),
                 edge: color!(0x63503b),
                 highlight: color!(0xffc97e),
                 pressed: color!(0xf29a39),
                 error: color!(0xff978c),
             }
+        };
+        let chosen = self.accent_draft.unwrap_or(self.prefs.accent);
+        if chosen != Default::default() {
+            p.apply_accent(chosen, self.light());
         }
+        p
     }
 }
 
 pub(super) const MONO: Font = Font::with_name("JetBrainsMono Nerd Font");
+const FOOTER_HEIGHT: u32 = 55;
 const STRONG: Font = Font {
     weight: font::Weight::Semibold,
     ..MONO
@@ -110,6 +124,25 @@ fn label<'a>(p: Palette, s: Id) -> Screen<'a> {
     text(s).size(13).font(STRONG).color(p.sub).into()
 }
 
+fn button_content<'a>(content: impl Into<Screen<'a>>, height: f32) -> Screen<'a> {
+    // The mono font's cap height sits just above its line box center.
+    container(content)
+        .center_y(height)
+        .align_x(Center)
+        .padding(iced::Padding::ZERO.top(2))
+        .into()
+}
+
+fn risk_dot() -> Screen<'static> {
+    container(space().width(8).height(8))
+        .style(|_| container::Style {
+            background: Some(color!(0xf04e52).into()),
+            border: iced::border::rounded(4),
+            ..Default::default()
+        })
+        .into()
+}
+
 fn icon(page: Page) -> Icon {
     match page {
         Page::Overview => Icon::Gauge,
@@ -118,27 +151,78 @@ fn icon(page: Page) -> Icon {
         Page::Updates => Icon::Refresh,
         Page::Storage => Icon::Disc,
         Page::Diagnostics => Icon::Wrench,
+        Page::TimeMachine => Icon::History,
         Page::Settings => Icon::Settings,
     }
-}
-
-fn tag<'a>(p: Palette, name: impl Into<String>) -> Screen<'a> {
-    container(text(name.into()).size(11).color(p.accent))
-        .padding([3, 7])
-        .style(move |_| container::Style {
-            background: Some(p.warm.into()),
-            border: frame(p.edge, 6.),
-            ..Default::default()
-        })
-        .into()
 }
 
 #[derive(Clone, Copy)]
 enum Kind {
     Plain,
+    Nav,
+    Switch,
     Soft,
     Active,
     Primary,
+}
+
+struct ListRow<'a> {
+    group: Id,
+    action: Option<Action>,
+    selected: bool,
+    switch: bool,
+    content: Screen<'a>,
+}
+
+impl<'a> ListRow<'a> {
+    fn view(self, app: &App, first: bool, last: bool) -> Screen<'a> {
+        let padding = [8, 15];
+        let Some(action) = self.action else {
+            return container(self.content).width(Fill).padding(padding).into();
+        };
+        let p = app.palette();
+        let focused = app.focus == Some(action);
+        let selected = self.selected;
+        let switch = self.switch;
+        let inner = if focused { 9. } else { 0. };
+        let radius = iced::border::top(if first { 12. } else { inner }).bottom(if last {
+            12.
+        } else {
+            inner
+        });
+        button(self.content)
+            .width(Fill)
+            .padding(padding)
+            .on_press_maybe(app.busy.is_none().then_some(Message::Activate(action)))
+            .style(move |_, status| {
+                let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                let background = if selected {
+                    focused.then_some(p.check.scale_alpha(0.10).into())
+                } else {
+                    ((hovered && !switch) || focused).then_some(p.hover.into())
+                };
+                let border = if focused && !matches!(action, Action::Toggle(_)) {
+                    Border {
+                        color: p.accent,
+                        width: 2.,
+                        radius,
+                    }
+                } else {
+                    Border {
+                        color: Color::TRANSPARENT,
+                        width: 0.,
+                        radius,
+                    }
+                };
+                button::Style {
+                    background,
+                    border,
+                    text_color: p.ink,
+                    ..Default::default()
+                }
+            })
+            .into()
+    }
 }
 
 impl App {
@@ -152,21 +236,28 @@ impl App {
         let p = self.palette();
         let focused = self.focus == Some(action);
         let enabled = self.busy.is_none();
+        let content = match kind {
+            Kind::Switch => container(content).center_y(38).into(),
+            _ if wide => button_content(content, controls::ROW_HEIGHT),
+            _ => button_content(content, 32.),
+        };
         let mut b = button(content)
-            .padding(if wide { [8, 10] } else { [7, 10] })
+            .padding([0, 10])
             .on_press_maybe(enabled.then_some(Message::Activate(action)))
             .style(move |_, status| {
                 let (bg, fg, edge) = match kind {
-                    Kind::Plain => (Color::TRANSPARENT, p.sub, Color::TRANSPARENT),
+                    Kind::Plain | Kind::Switch => (Color::TRANSPARENT, p.sub, Color::TRANSPARENT),
+                    Kind::Nav => (Color::TRANSPARENT, p.accent, Color::TRANSPARENT),
                     Kind::Soft => (p.card, p.ink, p.line),
                     Kind::Active => (p.warm, p.accent, p.edge),
-                    Kind::Primary => (p.accent, p.base, p.accent),
+                    Kind::Primary => (p.check, Color::BLACK, p.check),
                 };
                 let (bg, fg) = match status {
+                    _ if matches!(kind, Kind::Switch | Kind::Nav) => (bg, fg),
                     button::Status::Hovered if matches!(kind, Kind::Primary) => {
-                        (p.highlight, p.base)
+                        (accent::mix(p.check, Color::WHITE, 0.18), fg)
                     }
-                    button::Status::Pressed if matches!(kind, Kind::Primary) => (p.pressed, p.base),
+                    button::Status::Pressed if matches!(kind, Kind::Primary) => (p.pressed, fg),
                     button::Status::Hovered => (p.hover, p.ink),
                     button::Status::Pressed => (p.base, p.accent),
                     button::Status::Disabled => (p.panel, p.muted),
@@ -194,7 +285,7 @@ impl App {
                 }
             });
         if wide {
-            b = b.width(Fill)
+            b = b.width(Fill).height(controls::ROW_HEIGHT)
         }
         b.into()
     }
@@ -202,7 +293,7 @@ impl App {
     fn small<'a>(&self, action: Action, title: Id, glyph: Icon, kind: Kind) -> Screen<'a> {
         let p = self.palette();
         let color = match kind {
-            Kind::Primary => p.base,
+            Kind::Primary => Color::BLACK,
             Kind::Active => p.accent,
             _ => p.sub,
         };
@@ -282,42 +373,55 @@ impl App {
                 ])
                 .push(space().height(7));
         }
-        for page in Page::ALL {
+        let show_selection =
+            self.query.is_empty() && (self.detail.is_none() || self.warning_open());
+        for (title, pages) in [
+            ("System", &[Page::Overview][..]),
+            ("Modules", &[Page::Apps, Page::Tweaks, Page::Updates][..]),
+            (
+                "Tools",
+                &[Page::Storage, Page::Diagnostics, Page::TimeMachine][..],
+            ),
+        ] {
             if !self.collapsed {
-                let group = match page {
-                    Page::Overview => Some("System"),
-                    Page::Apps => Some("Modules"),
-                    Page::Storage => Some("Tools"),
-                    _ => None,
-                };
-                if let Some(title) = group {
-                    nav = nav.push(container(text(title).size(12).color(p.muted)).padding([6, 10]));
-                }
+                nav = nav.push(container(text(title).size(12).color(p.muted)).padding([6, 10]));
             }
-            let active = self.page == page && self.query.is_empty() && self.detail.is_none();
-            let color = if active { p.accent } else { p.sub };
-            let mut content = row![icon(page).view(17., color)]
-                .spacing(10)
-                .align_y(Center);
-            if !self.collapsed {
-                content = content.push(text(page.title()).size(14));
-                let count = self
-                    .items
-                    .iter()
-                    .filter(|i| i.page == page && self.queue.contains(&i.id))
-                    .count();
-                if count > 0 {
-                    content = content
-                        .push(space().width(Fill))
-                        .push(text(count).size(12).color(p.accent))
+            let mut tabs = column![].spacing(controls::GAP).width(Fill);
+            let mut indicator: Screen<'_> = space().into();
+            for (index, &page) in pages.iter().enumerate() {
+                let active = show_selection && self.page == page;
+                if active {
+                    indicator =
+                        controls::indicator(p, Action::Page(pages[0]), index, self.desktop_motion);
                 }
+                let color = if active { p.accent } else { p.sub };
+                let mut content = row![icon(page).view(17., color)]
+                    .spacing(10)
+                    .align_y(Center);
+                if !self.collapsed {
+                    content = content.push(text(page.title()).size(14));
+                    let count = if page == Page::TimeMachine {
+                        self.machine.log.drift(&self.items).len()
+                    } else {
+                        self.items
+                            .iter()
+                            .filter(|i| i.page == page && self.queue.contains(&i.id))
+                            .count()
+                    };
+                    if count > 0 {
+                        content = content
+                            .push(space().width(Fill))
+                            .push(text(count).size(12).color(p.accent))
+                    }
+                }
+                tabs = tabs.push(self.control(
+                    Action::Page(page),
+                    content,
+                    if active { Kind::Nav } else { Kind::Plain },
+                    true,
+                ));
             }
-            nav = nav.push(self.control(
-                Action::Page(page),
-                content,
-                if active { Kind::Active } else { Kind::Plain },
-                true,
-            ));
+            nav = nav.push(stack![tabs].push_under(indicator));
         }
         let selected =
             self.page == Page::Settings && self.detail.is_none() && self.query.is_empty();
@@ -334,45 +438,56 @@ impl App {
             Kind::Plain,
         );
         let foot: Screen<'_> = if self.collapsed {
-            column![settings, theme].spacing(3).into()
+            nav = nav.push(theme);
+            settings
         } else {
             row![settings, space().width(Fill), theme]
                 .align_y(Center)
                 .into()
         };
-        container(column![viewport(nav), line(p), foot].spacing(8))
-            .width(if self.collapsed { 60. } else { 229. })
-            .height(Fill)
-            .padding(10)
-            .style(panel(p, p.panel))
-            .into()
+        container(column![
+            smooth(viewport(nav), self.desktop_motion),
+            space().height(8),
+            line(p),
+            container(foot).center_y(FOOTER_HEIGHT)
+        ])
+        .width(self.sidebar_width())
+        .height(Fill)
+        .padding(iced::Padding::new(10.).bottom(1))
+        .style(panel(p, p.panel))
+        .into()
     }
 
     fn header(&self) -> Screen<'_> {
         let p = self.palette();
-        let (section, title) = match &self.detail {
+        let detail = self.detail.as_ref().filter(|_| !self.warning_open());
+        let (section, title) = match detail {
+            Some(Detail::Restore(_)) => ("Tools", "Time Machine"),
             Some(Detail::Review(review)) => ("Review", review.title),
+            Some(Detail::Input(entry, _)) => ("Task", entry.title),
+            Some(Detail::Confirm(entry, _)) => ("Review", entry.title),
             Some(Detail::Report { title, .. }) => ("Result", *title),
             None if !self.query.is_empty() => ("Search", "Results"),
             None => (
                 match self.page {
-                    Page::Overview => "System",
+                    Page::Overview => "",
                     Page::Settings => "LinuxCraft",
-                    Page::Storage | Page::Diagnostics => "Tools",
+                    Page::Storage | Page::Diagnostics | Page::TimeMachine => "Tools",
                     _ => "Modules",
                 },
                 self.page.title(),
             ),
         };
-        let mut header = row![
-            text(section).size(14).color(p.muted),
-            text("/").color(p.muted).size(14),
-            text(title).font(STRONG).size(19),
-            space().width(Fill)
-        ]
-        .align_y(Center)
-        .spacing(10);
-        if self.detail.is_some() {
+        let mut header = row![].align_y(Center).spacing(10);
+        if !section.is_empty() {
+            header = header
+                .push(text(section).size(14).color(p.muted))
+                .push(text("/").color(p.muted).size(14));
+        }
+        header = header
+            .push(text(title).font(STRONG).size(19))
+            .push(space().width(Fill));
+        if detail.is_some() {
             header = header.push(self.small(Action::Back, "Back", Icon::Undo, Kind::Soft));
         } else {
             if self.page == Page::Diagnostics && self.query.is_empty() {
@@ -399,139 +514,73 @@ impl App {
                     Kind::Soft,
                 ));
             }
+            if self.page == Page::Overview && self.query.is_empty() {
+                let (title, glyph) = if self.rotate_logo() {
+                    ("Stop rotation", Icon::Pause)
+                } else {
+                    ("Rotate logo", Icon::Play)
+                };
+                let narrow = self.window_width - self.sidebar_width() < 660.;
+                header = header.push(self.small(
+                    Action::RotateLogo,
+                    if narrow { "" } else { title },
+                    glyph,
+                    Kind::Soft,
+                ));
+            }
             header = header.push(self.small(Action::Refresh, "Refresh", Icon::Refresh, Kind::Soft));
+            if self.page == Page::Overview && self.query.is_empty() {
+                header = header.push(self.small(
+                    Action::Copy,
+                    if self.copied { "Copied" } else { "Copy report" },
+                    Icon::Layers,
+                    Kind::Soft,
+                ));
+            }
         }
         container(header).center_y(62).padding([0, 20]).into()
     }
 
-    fn overview(&self) -> Screen<'_> {
+    fn sidebar_width(&self) -> f32 {
+        if self.collapsed { 60. } else { 229. }
+    }
+
+    fn row_action(&self, action: Action, title: Id, risky: bool) -> Screen<'static> {
         let p = self.palette();
-        let s = &self.system;
-        let art = svg(svg::Handle::from_memory(
-            include_bytes!("../../assets/range.svg").as_slice(),
-        ))
-        .width(420)
-        .height(128);
-        let hero = container(stack![
-            container(art).align_right(Fill).height(128).clip(true),
-            container(
-                column![
-                    text(&s.distro).size(26).font(STRONG),
-                    text(format!("{}  /  {}", s.hostname, std::env::consts::ARCH))
-                        .size(14)
-                        .color(p.sub),
-                    row![tag(p, s.desktop.clone()), tag(p, s.session.clone())].spacing(6)
-                ]
-                .spacing(6)
-            )
-            .padding([0, 18])
-            .center_y(128)
-        ])
-        .style(panel(p, p.card))
-        .clip(true);
-        let meter = |title: Id, glyph: Icon, data: Option<(u64, u64)>| {
-            let ratio =
-                data.and_then(|(used, total)| (total > 0).then_some(used as f32 / total as f32));
-            let mut content = column![
-                row![
-                    glyph.view(17., p.accent),
-                    label(p, title),
-                    space().width(Fill),
-                    text(
-                        ratio
-                            .map(|r| format!("{:.0}%", 100. * r))
-                            .unwrap_or_default()
-                    )
-                    .size(13)
-                    .color(p.accent)
-                ]
-                .align_y(Center)
-                .spacing(8),
-                text(usage(data)).size(19).font(STRONG)
-            ]
-            .spacing(10);
-            if let Some(value) = ratio {
-                content = content.push(progress_bar(0.0..=1., value).length(Fill).girth(5).style(
-                    move |_| progress_bar::Style {
-                        background: p.line.into(),
-                        bar: p.accent.into(),
-                        border: Border {
-                            radius: 3.into(),
-                            ..Default::default()
-                        },
-                    },
-                ));
-            }
-            container(content)
-                .width(Fill)
-                .padding(16)
-                .style(panel(p, p.card))
-        };
-        let mut facts = column![].spacing(0);
-        let packages = format!(
-            "{}  /  {}",
-            s.package_count(),
-            s.manager.map_or("Unavailable", Manager::name)
-        );
-        for (i, (glyph, name, value)) in [
-            (Icon::Layers, "Kernel", &s.kernel),
-            (Icon::Gauge, "Processor", &s.cpu),
-            (Icon::Clock, "Uptime", &s.uptime),
-            (Icon::Apps, "Packages", &packages),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            if i > 0 {
-                facts = facts.push(line(p))
-            }
-            facts = facts.push(
-                row![
-                    glyph.view(16., p.muted),
-                    text(name).size(14).color(p.sub).width(106),
-                    text(value.clone())
-                        .size(14)
-                        .width(Fill)
-                        .align_x(iced::Right)
-                ]
-                .spacing(10)
-                .align_y(Center)
-                .padding([12, 2]),
-            );
+        let running = matches!(action, Action::Run(id) if self.running.contains(&id));
+        let mut label = row![].align_y(Center).spacing(6);
+        if matches!(action, Action::Run(_)) {
+            label = label.push(Icon::Play.view(14., p.accent));
         }
-        let meters: Screen<'_> = if self.compact {
-            column![
-                meter("Memory", Icon::Layers, s.memory),
-                meter("Root filesystem", Icon::Disc, s.disk)
-            ]
-            .spacing(12)
-            .into()
+        let label = label.push(
+            text(if running { "Running..." } else { title })
+                .font(STRONG)
+                .size(12),
+        );
+        let control = button(button_content(label, 28.))
+            .padding([0, 10])
+            .on_press_maybe((self.busy.is_none() && !running).then_some(Message::Activate(action)))
+            .style(move |_, status| {
+                let (fill, edge, ink) = match status {
+                    button::Status::Hovered => {
+                        (accent::mix(p.warm, p.check, 0.12), p.check, p.accent)
+                    }
+                    button::Status::Pressed => (p.check, p.check, Color::BLACK),
+                    button::Status::Disabled => (p.panel, p.line, p.muted),
+                    _ => (p.warm, p.edge, p.accent),
+                };
+                button::Style {
+                    background: Some(fill.into()),
+                    border: frame(edge, 8.),
+                    text_color: ink,
+                    ..Default::default()
+                }
+            });
+        if risky {
+            row![risk_dot(), control].align_y(Center).spacing(9).into()
         } else {
-            row![
-                meter("Memory", Icon::Layers, s.memory),
-                meter("Root filesystem", Icon::Disc, s.disk)
-            ]
-            .spacing(12)
-            .into()
-        };
-        column![
-            hero,
-            meters,
-            row![
-                label(p, "System details"),
-                space().width(Fill),
-                self.small(
-                    Action::Copy,
-                    if self.copied { "Copied" } else { "Copy report" },
-                    Icon::Layers,
-                    Kind::Soft
-                )
-            ]
-            .align_y(Center),
-            container(facts).padding([1, 15]).style(panel(p, p.card))
-        ]
-        .spacing(14)
-        .into()
+            control.into()
+        }
     }
 
     fn items(&self) -> Screen<'_> {
@@ -539,7 +588,7 @@ impl App {
         let mut list = column![].spacing(10);
         let mut group = "";
         let mut rows = column![];
-        let tasks = self.visible().map(|item| (item.group, self.item(item)));
+        let tasks = self.visible().map(|item| self.item(item));
         let tools = self.visible_tools().map(|(index, tool)| {
             let content = row![
                 column![
@@ -548,28 +597,93 @@ impl App {
                 ]
                 .spacing(1)
                 .width(Fill),
-                text("Open").size(13).color(p.accent),
-                Icon::Chevron.view(15., p.accent)
+                self.row_action(Action::Open(index), "Open", tool.high_risk())
             ]
             .align_y(Center)
             .spacing(12);
-            (
-                tool.group,
-                self.control(Action::Open(index), content, Kind::Plain, true),
-            )
+            ListRow {
+                group: tool.group,
+                action: Some(Action::Open(index)),
+                selected: false,
+                switch: false,
+                content: content.into(),
+            }
         });
-        for (name, entry) in tasks.chain(tools) {
-            if name != group {
-                if !group.is_empty() {
-                    list = list.push(container(rows).style(panel(p, p.card)).padding([1, 5]));
-                    rows = column![];
-                }
-                group = name;
+        let local = self.visible_local().map(|entry| {
+            let content = row![
+                column![
+                    text(entry.title).size(14).color(p.ink),
+                    text(entry.detail).size(12).color(p.sub)
+                ]
+                .spacing(1)
+                .width(Fill),
+                self.row_action(
+                    Action::Local(entry),
+                    if entry.input.is_some() {
+                        "Set up"
+                    } else if matches!(entry.id, "history" | "list-profiles") {
+                        "Show"
+                    } else {
+                        "Review"
+                    },
+                    entry.detail.starts_with("High risk")
+                )
+            ]
+            .align_y(Center)
+            .spacing(12);
+            ListRow {
+                group: entry.group,
+                action: Some(Action::Local(entry)),
+                selected: false,
+                switch: false,
+                content: content.into(),
+            }
+        });
+        let mut entries = tasks.chain(local).chain(tools).peekable();
+        while let Some(entry) = entries.next() {
+            let first = entry.group != group;
+            if first {
+                group = entry.group;
                 list = list.push(label(p, group));
             } else {
                 rows = rows.push(line(p));
             }
-            rows = rows.push(entry);
+            let mut last = entries.peek().is_none_or(|next| next.group != group);
+            if entry.selected {
+                let mut selection = column![entry.view(self, first, last)];
+                while let Some(next) = entries.next_if(|next| next.group == group && next.selected)
+                {
+                    last = entries.peek().is_none_or(|next| next.group != group);
+                    selection = selection
+                        .push(container(line(p)).padding([0, 15]))
+                        .push(next.view(self, false, last));
+                }
+                let radius = iced::border::top(if first { 12. } else { 9. }).bottom(if last {
+                    12.
+                } else {
+                    9.
+                });
+                rows =
+                    rows.push(
+                        container(selection)
+                            .width(Fill)
+                            .style(move |_| container::Style {
+                                background: Some(p.warm.into()),
+                                border: Border {
+                                    color: p.check,
+                                    width: 2.,
+                                    radius,
+                                },
+                                ..Default::default()
+                            }),
+                    );
+            } else {
+                rows = rows.push(entry.view(self, first, last));
+            }
+            if last {
+                list = list.push(container(rows).style(panel(p, p.card)));
+                rows = column![];
+            }
         }
         if group.is_empty() {
             let note = match (self.page, self.query.is_empty(), self.filter) {
@@ -587,10 +701,9 @@ impl App {
             };
             return text(note).size(15).color(p.sub).into();
         }
-        let list = list.push(container(rows).style(panel(p, p.card)).padding([1, 5]));
         if self.page == Page::Tweaks && self.query.is_empty() && self.filter == "Changed" {
             return column![
-                text("Settings changed in this window. Review a setting to switch it again.")
+                text("Settings changed in this window. Use a switch to change it again.")
                     .size(13)
                     .color(p.sub),
                 list
@@ -601,28 +714,34 @@ impl App {
         list.into()
     }
 
-    fn item<'a>(&self, item: &'a Item) -> Screen<'a> {
+    fn item<'a>(&self, item: &'a Item) -> ListRow<'a> {
         let p = self.palette();
         let action = item_action(item);
-        let chosen = self.queue.contains(&item.id);
-        let mut content = row![].align_y(Center).spacing(12);
-        if matches!(action, Action::Toggle(_)) {
-            let check = if chosen || item.installed {
-                Icon::Check
-                    .view(14., if chosen { p.base } else { p.sub })
-                    .into()
-            } else {
-                Screen::from(space())
+        if let Some(on) = item.switch_state() {
+            let content = row![
+                text(item.title).size(14).color(p.ink).width(Fill),
+                container(controls::switch(
+                    p,
+                    action,
+                    on ^ self.running.contains(&item.id),
+                    self.desktop_motion
+                ))
+                .center_y(35)
+            ]
+            .align_y(Center)
+            .spacing(10);
+            return ListRow {
+                group: item.group,
+                action: Some(action),
+                selected: false,
+                switch: true,
+                content: content.into(),
             };
-            content = content.push(
-                container(check)
-                    .center(17)
-                    .style(move |_| container::Style {
-                        background: chosen.then_some(p.accent.into()),
-                        border: frame(if chosen { p.accent } else { p.muted }, 5.),
-                        ..Default::default()
-                    }),
-            );
+        }
+        let chosen = !item.installed && self.queue.contains(&item.id);
+        let mut content = row![].align_y(Center).spacing(12);
+        if item.page == Page::Apps || matches!(action, Action::Toggle(_)) {
+            content = content.push(controls::checkbox(p, chosen, item.installed));
         }
         content = content.push(
             column![
@@ -632,36 +751,85 @@ impl App {
             .spacing(1)
             .width(Fill),
         );
-        if item.installed {
+        let removable = item.installed && crate::catalog::removal::plan(item).is_ok();
+        if removable {
+            content = content.push(self.row_action(action, "Remove", true));
+        } else if item.installed {
             content = content.push(text("Installed").size(12).color(p.sub))
-        } else if !matches!(action, Action::Toggle(_)) {
-            content = content
-                .push(
-                    text(if item.step.mode == Mode::Inspect {
-                        "Inspect"
-                    } else {
-                        "Review"
-                    })
-                    .size(13)
-                    .color(p.accent),
-                )
-                .push(Icon::Chevron.view(15., p.accent));
-        }
-        if item.installed {
-            container(content).padding([8, 10]).into()
-        } else {
-            self.control(
+        } else if item.high_risk() && matches!(action, Action::Toggle(_)) {
+            content = content.push(self.row_action(
                 action,
-                content,
-                if chosen { Kind::Active } else { Kind::Plain },
+                if chosen { "Deselect" } else { "Select" },
                 true,
-            )
+            ));
+        } else if item.step.mode == Mode::Inspect && matches!(action, Action::Run(_)) {
+            content = content.push(self.row_action(action, "Run check", false));
+        } else if !matches!(action, Action::Toggle(_)) {
+            let title = match item.id {
+                "trim-cache" => "Trim cache",
+                "flatpak-unused" => "Remove unused",
+                _ if item.high_risk() => "Run",
+                _ => "Review",
+            };
+            content = content.push(self.row_action(action, title, item.high_risk()));
+        }
+        ListRow {
+            group: item.group,
+            action: (!item.installed || removable).then_some(action),
+            selected: chosen,
+            switch: false,
+            content: content.into(),
         }
     }
 
     fn detail<'a>(&self, detail: &'a Detail) -> Screen<'a> {
         let p = self.palette();
         let (note, body, color) = match detail {
+            Detail::Restore(_) => return space().into(),
+            Detail::Input(entry, value) => {
+                return column![
+                    text(entry.detail)
+                        .size(14)
+                        .color(if entry.detail.starts_with("High risk") {
+                            p.error
+                        } else {
+                            p.sub
+                        }),
+                    text_input(entry.input.unwrap_or_default(), value)
+                        .id("local-input")
+                        .on_input(Message::Input)
+                        .on_submit(Message::Activate(Action::Apply))
+                        .size(14)
+                        .padding(12)
+                        .style(move |_, status| text_input::Style {
+                            background: p.card.into(),
+                            value: p.ink,
+                            placeholder: p.muted,
+                            icon: p.muted,
+                            selection: p.warm,
+                            border: frame(
+                                match status {
+                                    text_input::Status::Focused { .. } => p.accent,
+                                    text_input::Status::Hovered => p.muted,
+                                    _ => p.line,
+                                },
+                                10.
+                            ),
+                        }),
+                    guide::input(p, *entry)
+                ]
+                .spacing(12)
+                .into();
+            }
+            Detail::Confirm(entry, job) => (
+                entry.detail,
+                job.describe(),
+                if entry.detail.starts_with("High risk") || entry.id == "clear-history" {
+                    p.error
+                } else {
+                    p.sub
+                },
+            ),
             Detail::Review(review) => {
                 let note = match review.steps[0].mode {
                     Mode::Interactive => {
@@ -669,7 +837,7 @@ impl App {
                     }
                     Mode::Inspect => "This command reads system information.",
                     Mode::Tweak if review.steps[0].program == "hyprctl" => {
-                        "This change lasts until Hyprland reloads its configuration. Run the toggle again to reverse it."
+                        "This change lasts until Hyprland reloads. Choose Save Hyprland changes to keep it."
                     }
                     Mode::Tweak if review.steps[0].program == "kwriteconfig6" => {
                         "This saves your KDE preference. Reopen Dolphin or sign in again if the change is not visible yet."
@@ -681,7 +849,26 @@ impl App {
                         "This changes your GNOME preferences. Run the toggle again to reverse it."
                     }
                 };
-                (note, preview(&review.steps), p.sub)
+                let mut body = preview(&review.steps);
+                if !review.warning.is_empty() {
+                    body = format!("{}\n\n{body}", review.warning);
+                }
+                let mixed = review.steps.iter().any(|s| s.mode == Mode::Interactive)
+                    && review.steps.iter().any(|s| s.mode == Mode::Tweak);
+                let note = if mixed {
+                    "Confirm the entire plan in your terminal. If a later step fails, earlier changes remain."
+                } else {
+                    note
+                };
+                (
+                    note,
+                    body,
+                    if review.removal || review.warning.contains("High risk") {
+                        p.error
+                    } else {
+                        p.sub
+                    },
+                )
             }
             Detail::Report { body, failed, .. } => (
                 if *failed {
@@ -693,15 +880,62 @@ impl App {
                 if *failed { p.error } else { p.sub },
             ),
         };
-        column![
+        let mut content = column![
             text(note).size(14).color(color),
             container(text(body).size(13).color(p.ink))
                 .padding(16)
                 .width(Fill)
                 .style(panel(p, p.base))
         ]
-        .spacing(12)
-        .into()
+        .spacing(12);
+        match detail {
+            Detail::Confirm(_, job) => {
+                let action = format!(
+                    "Select {} only if the proposed action is correct.",
+                    job.button()
+                );
+                content = content.push(guide::steps(
+                    p,
+                    [
+                        "Check the target and the effects listed above.",
+                        "Select Back if you need to change anything.",
+                        &action,
+                    ],
+                ));
+            }
+            Detail::Review(review) if review.steps.iter().any(|s| s.mode == Mode::Interactive) => {
+                content = content.push(guide::steps(p, [
+                    "Check the targets and the proposed commands.",
+                    "Select Open terminal. LinuxCraft sends the commands to the terminal for you.",
+                    "Read the final list in the terminal and confirm or cancel there.",
+                ]));
+            }
+            Detail::Review(review) if review.steps.iter().any(|s| s.mode == Mode::Tweak) => {
+                content = content.push(guide::steps(
+                    p,
+                    [
+                        "Check the setting name and the new value above.",
+                        "Select Apply change to save it, or Back to leave it as it is.",
+                        "Return to Desktop tweaks to see the updated switch.",
+                    ],
+                ));
+            }
+            Detail::Report {
+                title: "Windows UI preview",
+                ..
+            } => {
+                content = content.push(guide::steps(
+                    p,
+                    [
+                        "Select Back to return to the list.",
+                        "Open LinuxCraft on Linux and select the same task.",
+                        "Follow the instructions there to run it on that computer.",
+                    ],
+                ));
+            }
+            _ => (),
+        }
+        content.into()
     }
 
     fn footer(&self) -> Screen<'_> {
@@ -709,6 +943,17 @@ impl App {
         let mut bar = row![].align_y(Center).spacing(10);
         if let Some(status) = self.busy {
             bar = bar.push(text(status).color(p.sub).size(13));
+        } else if let Some(Detail::Input(entry, _)) = &self.detail {
+            bar = bar.push(space().width(Fill)).push(self.small(
+                Action::Apply,
+                if entry.id == "save-profile" {
+                    "Save profile"
+                } else {
+                    "Review"
+                },
+                Icon::Eye,
+                Kind::Primary,
+            ));
         } else if let Some(detail) = &self.detail {
             bar = bar
                 .push(self.small(
@@ -718,11 +963,15 @@ impl App {
                     Kind::Soft,
                 ))
                 .push(space().width(Fill));
-            if let Detail::Review(review) = detail {
-                let (title, glyph) = match review.steps[0].mode {
-                    Mode::Interactive => ("Open terminal", Icon::Terminal),
-                    Mode::Inspect => ("Run check", Icon::Play),
-                    Mode::Tweak => ("Apply change", Icon::Check),
+            if let Detail::Confirm(_, job) = detail {
+                bar = bar.push(self.small(Action::Apply, job.button(), Icon::Check, Kind::Primary));
+            } else if let Detail::Review(review) = detail {
+                let (title, glyph) = if review.steps.iter().any(|s| s.mode == Mode::Interactive) {
+                    ("Open terminal", Icon::Terminal)
+                } else if review.steps.iter().any(|s| s.mode == Mode::Tweak) {
+                    ("Apply change", Icon::Check)
+                } else {
+                    ("Run check", Icon::Play)
                 };
                 bar = bar.push(self.small(Action::Apply, title, glyph, Kind::Primary));
             }
@@ -739,18 +988,107 @@ impl App {
         } else {
             return space().into();
         }
-        container(bar).padding([12, 20]).width(Fill).into()
+        container(bar)
+            .padding([0, 20])
+            .center_y(FOOTER_HEIGHT)
+            .width(Fill)
+            .into()
+    }
+
+    fn warning_dialog(&self, detail: &Detail) -> Screen<'_> {
+        let p = self.palette();
+        if let Detail::Restore(command) = detail {
+            return self.restore_dialog(*command);
+        }
+        let (title, reason, next, confirm) = match detail {
+            Detail::Review(review) => (
+                if review.removal {
+                    format!("Remove {}?", review.title)
+                } else {
+                    review.title.to_owned()
+                },
+                review.warning.trim_start_matches("High risk. ").to_owned(),
+                if review
+                    .steps
+                    .iter()
+                    .any(|step| matches!(step.program, "sudo" | "sudoedit"))
+                {
+                    "Confirm the change in the terminal. If sudo asks for your password, enter it there."
+                } else {
+                    "You can confirm or cancel this change in the terminal."
+                },
+                "Open terminal",
+            ),
+            Detail::Confirm(entry, job) => (
+                entry.title.to_owned(),
+                entry.detail.trim_start_matches("High risk. ").to_owned(),
+                "",
+                job.button(),
+            ),
+            _ => return space().into(),
+        };
+        let mut description = column![text(reason).size(14).color(p.ink)].spacing(10);
+        if let Detail::Confirm(_, job) = detail {
+            description = description.push(text(job.describe()).size(13).color(p.sub));
+        } else {
+            description = description.push(text(next).size(13).color(p.sub));
+        }
+        let mut buttons = row![].align_y(Center).spacing(10);
+        if let Some(status) = self.busy {
+            buttons = buttons.push(text(status).size(13).color(p.sub));
+        } else {
+            buttons = buttons
+                .push(space().width(Fill))
+                .push(self.control(Action::Back, text("Cancel").size(13), Kind::Soft, false))
+                .push(self.control(
+                    Action::Apply,
+                    text(confirm).size(13).font(STRONG),
+                    Kind::Primary,
+                    false,
+                ));
+        }
+        let card = container(
+            column![
+                row![
+                    risk_dot(),
+                    text("High risk").size(13).font(STRONG).color(p.error)
+                ]
+                .spacing(8)
+                .align_y(Center),
+                text(title).size(18).font(STRONG).color(p.ink),
+                container(scrollable(description.width(Fill))).max_height(220),
+                buttons,
+            ]
+            .spacing(14),
+        )
+        .padding(22)
+        .width(Fill)
+        .max_width(500)
+        .style(move |_| container::Style {
+            background: Some(p.card.into()),
+            border: frame(p.error, 14.),
+            ..Default::default()
+        });
+        iced::widget::opaque(
+            container(card)
+                .center(Fill)
+                .style(|_| container::background(Color::BLACK.scale_alpha(0.52))),
+        )
     }
 
     pub(super) fn view(&self) -> Screen<'_> {
         let p = self.palette();
+        let warning = self.warning_open();
+        let detail = self.detail.as_ref().filter(|_| !warning);
         let mut panel_content = column![self.header(), line(p)];
         let body = if self.system.distro.is_empty() {
             space().into()
-        } else if let Some(detail) = &self.detail {
+        } else if let Some(detail) = detail {
             self.detail(detail)
         } else if self.page == Page::Overview && self.query.is_empty() {
             self.overview()
+        } else if self.page == Page::TimeMachine && self.query.is_empty() {
+            self.timeline()
         } else if self.page == Page::Settings && self.query.is_empty() {
             self.settings_page()
         } else {
@@ -773,7 +1111,10 @@ impl App {
             }
             self.items()
         };
-        if self.detail.is_none() && self.page != Page::Settings && self.query.is_empty() {
+        if detail.is_none()
+            && !matches!(self.page, Page::Settings | Page::TimeMachine)
+            && self.query.is_empty()
+        {
             let note = if matches!(
                 self.update_status,
                 Status::Available(_) | Status::Installed(_)
@@ -789,7 +1130,7 @@ impl App {
             } else if self.prefs.tips {
                 Some(match self.page {
                     Page::Apps => "Select apps and press Ctrl+Enter to review the installation.",
-                    Page::Tweaks => "Review shows a command. Open launches a separate settings panel.",
+                    Page::Tweaks => "Switches apply immediately. Open launches a settings panel.",
                     Page::Updates => "Choose updates, then review the commands before you run them.",
                     Page::Storage => "Check disk usage before cleaning old package archives.",
                     Page::Diagnostics => "Start with Health check to review memory, disk space and failed services.",
@@ -803,9 +1144,20 @@ impl App {
                     .push(container(text(note).color(p.accent).size(13)).padding([8, 20]));
             }
         }
-        panel_content = panel_content
-            .push(viewport(container(body).width(Fill).padding([18, 20])).id("content"));
-        if self.busy.is_some() || self.detail.is_some() || !self.queue.is_empty() {
+        let content = viewport(container(body).width(Fill).padding([18, 20])).id("content");
+        let fade = |top: bool| {
+            let clear = p.panel.scale_alpha(0.);
+            let gradient = iced::gradient::Linear::new(iced::Degrees(180.))
+                .add_stop(0., if top { p.panel } else { clear })
+                .add_stop(1., if top { clear } else { p.panel });
+            container(space().height(17).width(Fill))
+                .style(move |_| container::background(gradient))
+        };
+        panel_content = panel_content.push(stack![
+            smooth(content, self.desktop_motion).id(iced::widget::Id::new("content")),
+            container(column![fade(true), space().height(Fill), fade(false)]).padding([0, 16])
+        ]);
+        if !warning && (self.busy.is_some() || detail.is_some() || !self.queue.is_empty()) {
             panel_content = panel_content.push(line(p)).push(self.footer());
         }
         let layout = row![
@@ -819,8 +1171,59 @@ impl App {
         .padding(8)
         .spacing(9)
         .height(Fill);
-        container(layout)
-            .style(move |_| container::background(p.base))
-            .into()
+        let mut screen = stack![container(layout).style(move |_| container::background(p.base))];
+        if let Some(dialog) = self.detail.as_ref().filter(|_| warning) {
+            screen = screen.push(self.warning_dialog(dialog));
+        } else if let Some(notice) = &self.notice {
+            screen = screen.push(notice::view(p, notice));
+        }
+        screen.into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalog::Step;
+
+    #[test]
+    fn desktop_switch_applies_the_opposite_of_the_current_value_in_place() {
+        let (mut app, _) = App::new();
+        app.busy = None;
+        app.page = Page::Tweaks;
+        app.items.clear();
+        app.prefs.history = false;
+        app.config_error = Some("In-memory settings only".into());
+        app.items.push(Item {
+            id: "edit-path",
+            page: Page::Tweaks,
+            group: "Dolphin",
+            title: "Editable location bar",
+            detail: String::new(),
+            installed: false,
+            step: Step {
+                mode: Mode::Tweak,
+                program: "kwriteconfig6",
+                args: vec!["--key", "EditableUrl", "true"],
+            },
+        });
+        for (next, on) in [("true", false), ("false", true)] {
+            app.items[0].step.args[2] = next;
+            assert_eq!(app.items[0].switch_state(), Some(on));
+            let action = app.item(&app.items[0]).action.unwrap();
+            assert_eq!(action, Action::Run("edit-path"));
+            let _ = app.activate(action);
+            if app.running.contains(&"edit-path") {
+                let _ = app.finish_inline("edit-path", Ok(String::new()));
+            }
+            assert!(app.detail.is_none());
+            assert_eq!(app.items[0].switch_state(), Some(!on));
+            assert!(app.queue.is_empty());
+        }
+        app.items[0].step.mode = Mode::Interactive;
+        assert_eq!(app.items[0].switch_state(), None);
+        app.items[0].step.mode = Mode::Tweak;
+        app.items[0].step.args[2] = "1";
+        assert_eq!(app.items[0].switch_state(), None);
     }
 }

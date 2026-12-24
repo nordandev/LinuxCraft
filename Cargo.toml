@@ -1,7 +1,7 @@
 # Made by Nordan
 [package]
 name = "linuxcraft"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 authors = ["Nordan"]
 description = "Linux desktop setup and maintenance from a window or a terminal"
@@ -10,20 +10,31 @@ publish = false
 
 [features]
 default = ["gui"]
-gui = ["dep:iced", "dep:tokio", "dep:image", "dep:serde", "dep:serde_json", "dep:tempfile", "dep:semver", "dep:sha2"]
+gui = ["dep:iced", "dep:tokio", "dep:image", "dep:serde", "dep:serde_json", "dep:tempfile", "dep:semver", "dep:sha2", "dep:wgpu", "dep:windows-sys"]
 
 [dependencies]
-iced = { version = "0.14", optional = true, default-features = false, features = ["tiny-skia", "tokio", "crisp", "svg", "image-without-codecs", "x11", "wayland"] }
+iced = { version = "0.14", optional = true, default-features = false, features = ["advanced", "tiny-skia", "tokio", "crisp", "web-colors", "svg", "image-without-codecs", "x11", "wayland"] }
 image = { version = "0.25", optional = true, default-features = false, features = ["png"] }
 serde = { version = "1", optional = true, features = ["derive"] }
 serde_json = { version = "1", optional = true }
 tempfile = { version = "3", optional = true }
 semver = { version = "1", optional = true }
 sha2 = { version = "0.10", optional = true }
-tokio = { version = "1", features = ["rt"], optional = true }
+tokio = { version = "1", features = ["rt", "time"], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+# The Windows UI preview uses Direct3D 12 with the software renderer as a fallback.
+iced = { version = "0.14", optional = true, default-features = false, features = ["wgpu-bare"] }
+wgpu = { version = "27.0", optional = true, default-features = false, features = ["dx12", "std", "wgsl", "parking_lot"] }
+windows-sys = { version = "0.61", optional = true, features = ["Win32_UI_WindowsAndMessaging"] }
 
 [profile.dev]
 debug = 0
+
+[profile.preview]
+inherits = "dev"
+opt-level = 2
+debug-assertions = false
 
 [profile.release]
 opt-level = "s"

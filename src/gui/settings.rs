@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::{env, fs, io, process::Command, time::SystemTime};
 
-pub(super) const GUIDE: &str = "Find a task\nPress Ctrl+K and type a name. Esc clears the search.\n\nInstall apps\nChoose packages in Applications. Press Ctrl+Enter to review the commands. You can cancel before installation.\n\nAdjust the desktop\nSelect a switch to preview the change. LinuxCraft checks the result. Open launches a separate settings panel.\n\nCheck your system\nOpen Diagnostics and choose Health check. Review logs before sharing them.\n\nNavigate\nTab and Shift+Tab move between controls. Page Up and Page Down scroll the list. Ctrl+Q closes LinuxCraft.";
+pub(super) const GUIDE: &str = "Find a task\nPress Ctrl+K and type a name. Esc clears the search.\n\nInstall apps\nChoose packages in Applications. Press Ctrl+Enter to review the commands. You can cancel before installation.\n\nAdjust the desktop\nSwitches apply immediately. LinuxCraft checks the saved value. Select the switch again to undo the change. Open launches a separate settings panel.\n\nCheck your system\nOpen Diagnostics and choose Health check. Review logs before sharing them.\n\nNavigate\nTab and Shift+Tab move between controls. Page Up and Page Down scroll the list. Ctrl+Q closes LinuxCraft.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -20,14 +20,32 @@ pub(super) enum Appearance {
 #[serde(rename_all = "lowercase")]
 pub(super) enum Updates {
     Off,
-    #[default]
     Notify,
+    #[default]
     Install,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Accent {
+    pub hue: u16,
+    pub saturation: u8,
+}
+
+impl Default for Accent {
+    fn default() -> Self {
+        Self {
+            hue: 34,
+            saturation: 68,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Choice {
     Theme(Appearance),
+    DefaultAccent,
+    CancelAccent,
+    SaveAccent,
     Update(Updates),
     Interval(u16),
     AfterKernel,
@@ -35,6 +53,9 @@ pub(super) enum Choice {
     CheckUpdates,
     Install,
     Guide,
+    History,
+    Tray,
+    BackgroundUpdates,
     Tips,
     Support,
     Website,
@@ -45,10 +66,15 @@ pub(super) enum Choice {
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Preferences {
     pub appearance: Appearance,
+    pub accent: Accent,
     pub updates: Updates,
     pub days: u16,
     pub after_kernel: bool,
     pub tips: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rotate_logo: Option<bool>,
+    pub history: bool,
+    pub tray: bool,
     pub checked: u64,
     pub kernel: String,
     pub tracked: BTreeMap<String, bool>,
@@ -142,6 +168,27 @@ impl Preferences {
     }
 }
 
+pub(super) fn desktop_motion(desktop: &str, items: &[Item]) -> bool {
+    if let Some(enabled) = items
+        .iter()
+        .find(|i| i.id == "animations")
+        .and_then(Item::switch_state)
+    {
+        return enabled;
+    }
+    if desktop.to_lowercase().contains("kde")
+        && let Ok(config) = base("XDG_CONFIG_HOME", ".config")
+        && let Some(root) = config.parent()
+        && let Ok(contents) = fs::read_to_string(root.join("kdeglobals"))
+    {
+        return !contents.lines().any(|line| {
+            line.strip_prefix("AnimationDurationFactor=")
+                .is_some_and(|value| value.trim().parse::<f32>() == Ok(0.))
+        });
+    }
+    true
+}
+
 pub(super) fn system_light() -> bool {
     if let Ok(result) = Command::new("kreadconfig6")
         .args([
@@ -183,10 +230,12 @@ mod tests {
         let file = dir.path().join("settings.json");
         let mut prefs = Preferences::read(&file).unwrap();
         prefs.appearance = Appearance::Light;
+        prefs.rotate_logo = Some(false);
         prefs.updates = Updates::Off;
         prefs.save(&file).unwrap();
         let loaded = Preferences::read(&file).unwrap();
         assert_eq!(loaded.appearance, Appearance::Light);
+        assert_eq!(loaded.rotate_logo, Some(false));
         assert_eq!(loaded.updates, Updates::Off);
         fs::write(&file, b"{invalid").unwrap();
         assert!(Preferences::read(&file).is_err());

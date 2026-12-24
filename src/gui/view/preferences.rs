@@ -52,7 +52,17 @@ fn setting<'a>(p: Palette, title: Id, note: impl Into<String>, control: Screen<'
 
 impl App {
     pub(in crate::gui) fn settings_actions(&self) -> Vec<Choice> {
-        let mut actions: Vec<_> = THEMES.iter().chain(DAYS).map(|p| p.0).collect();
+        let mut actions: Vec<_> = THEMES.iter().map(|p| p.0).collect();
+        actions.push(DefaultAccent);
+        if self.accent_draft.is_some() {
+            actions.extend([CancelAccent, SaveAccent]);
+        }
+        actions.push(History);
+        actions.push(BackgroundUpdates);
+        if super::super::tray::available() || self.prefs.tray {
+            actions.push(Tray);
+        }
+        actions.extend(DAYS.iter().map(|p| p.0));
         actions.extend([AfterKernel, CheckTweaks, Guide, Tips]);
         actions.extend(MODES.iter().map(|p| p.0));
         if matches!(self.update_status, Status::Available(_)) {
@@ -83,13 +93,11 @@ impl App {
     }
 
     fn switch(&self, choice: Choice, on: bool) -> Screen<'_> {
+        let action = Action::Set(choice);
         self.control(
-            Action::Set(choice),
-            text(if on { "On" } else { "Off" })
-                .size(12)
-                .center()
-                .width(32),
-            if on { Kind::Active } else { Kind::Soft },
+            action,
+            super::controls::switch(self.palette(), action, on, self.desktop_motion),
+            Kind::Switch,
             false,
         )
     }
@@ -134,7 +142,7 @@ impl App {
             setting(
                 p,
                 "New versions",
-                "Check for signed LinuxCraft updates at startup.",
+                "Install replaces a user-owned copy with a verified release at startup. Notify only checks for updates.",
                 self.choices(MODES, Update(prefs.updates)),
             ),
         ];
@@ -161,68 +169,98 @@ impl App {
                 p,
                 "Support",
                 "",
-                button(Support, "support@windowcraft.dev", Icon::Chevron),
+                self.control(
+                    Action::Set(Support),
+                    text("support@windowcraft.dev").size(13),
+                    Kind::Soft,
+                    false,
+                ),
             ),
             setting(
                 p,
                 "Website",
                 "",
-                button(Website, "windowcraft.dev", Icon::Chevron),
+                self.control(
+                    Action::Set(Website),
+                    text("windowcraft.dev").size(13),
+                    Kind::Soft,
+                    false,
+                ),
             ),
         ]);
-        body.push(section(
-            p,
-            "General",
-            vec![setting(
+        let mut general = vec![
+            setting(
                 p,
                 "Theme",
                 "Follow the desktop or choose a fixed theme.",
                 self.choices(THEMES, Theme(prefs.appearance)),
-            )],
-        ))
-        .push(section(
-            p,
-            "Reverted tweaks",
-            vec![
-                setting(
-                    p,
-                    "Check automatically",
-                    "Compare saved settings at startup.",
-                    self.choices(DAYS, Interval(prefs.days)),
-                ),
-                setting(
-                    p,
-                    "Check after kernel updates",
-                    "Check again when the running kernel changes.",
-                    self.switch(AfterKernel, prefs.after_kernel),
-                ),
-                setting(
-                    p,
-                    "Saved settings",
-                    details,
-                    button(CheckTweaks, "Check now", Icon::Refresh),
-                ),
-            ],
-        ))
-        .push(section(
-            p,
-            "Introduction and tips",
-            vec![
-                setting(
-                    p,
-                    "Getting started",
-                    "Review shortcuts and how to apply changes.",
-                    button(Guide, "Show", Icon::Eye),
-                ),
-                setting(
-                    p,
-                    "Page tips",
-                    "Show a short hint at the top of each page.",
-                    self.switch(Tips, prefs.tips),
-                ),
-            ],
-        ))
-        .push(section(p, "About", about))
-        .into()
+            ),
+            self.accent_picker(),
+            setting(
+                p,
+                "Local action history",
+                "Save task IDs, times and outcomes. Clear them in Diagnostics. Time Machine keeps switch snapshots separately.",
+                self.switch(History, prefs.history),
+            ),
+            setting(
+                p,
+                "Background update checks",
+                "Start at sign-in to check daily, even when the window is closed. Notifications only.",
+                self.switch(BackgroundUpdates, self.background_updates),
+            ),
+        ];
+        if super::super::tray::available() || prefs.tray {
+            general.push(setting(
+                p,
+                "Update tray icon",
+                "Use YAD to show available LinuxCraft updates while this window is open.",
+                self.switch(Tray, prefs.tray),
+            ));
+        }
+        body.push(section(p, "General", general))
+            .push(section(
+                p,
+                "Reverted tweaks",
+                vec![
+                    setting(
+                        p,
+                        "Check automatically",
+                        "Compare saved settings at startup.",
+                        self.choices(DAYS, Interval(prefs.days)),
+                    ),
+                    setting(
+                        p,
+                        "Check after kernel updates",
+                        "Check again when the running kernel changes.",
+                        self.switch(AfterKernel, prefs.after_kernel),
+                    ),
+                    setting(
+                        p,
+                        "Saved settings",
+                        details,
+                        button(CheckTweaks, "Check now", Icon::Refresh),
+                    ),
+                ],
+            ))
+            .push(section(
+                p,
+                "Introduction and tips",
+                vec![
+                    setting(
+                        p,
+                        "Getting started",
+                        "Review shortcuts and how to apply changes.",
+                        button(Guide, "Show", Icon::Eye),
+                    ),
+                    setting(
+                        p,
+                        "Page tips",
+                        "Show a short hint at the top of each page.",
+                        self.switch(Tips, prefs.tips),
+                    ),
+                ],
+            ))
+            .push(section(p, "About", about))
+            .into()
     }
 }
