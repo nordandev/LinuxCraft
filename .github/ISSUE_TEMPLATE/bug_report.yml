@@ -1,0 +1,42 @@
+# Made by Nordan
+name: Bug report
+description: Report a LinuxCraft problem, a documentation error or an accessibility barrier.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report will be public. Remove personal data from logs and examples.
+        For a possible vulnerability, follow the [security policy](https://github.com/nordandev/LinuxCraft/blob/main/SECURITY.md).
+  - type: input
+    id: location
+    attributes:
+      label: Where did you see the problem?
+      description: Give the LinuxCraft page and build date, or link to the affected document.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Linux distribution and desktop
+      description: For app problems, include your desktop version, Wayland or X11, and any relevant package manager or assistive software.
+      placeholder: Arch Linux, KDE Plasma 6, Wayland, pacman
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: List the steps, keys or controls you used. For a documentation error, quote the relevant sentence.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead?
+      description: Include any error message after removing private details. A text description is enough.
+    validations:
+      required: true
